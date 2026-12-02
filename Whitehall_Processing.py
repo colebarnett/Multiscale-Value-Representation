@@ -35,7 +35,7 @@ from Whitehall_Globals import (SUBSESSIONS,SESSIONS,
 PROJ_FOLDER,BMI_FOLDER,DATA_FOLDER,NS_FOLDER,NSX_FOLDER,
 REGRESSOR_SUPERSET_DICT,ALL_REGRESSORS,FREQ_BANDS,AREAS,REW_PROBS,
 VALUE_MODEL,ALIGNMENT,HOLD_DURATION,ENCODING_WINDOW,
-T_BEFORE,T_AFTER,T_BOXCAR_SIZE,T_BOXCAR_STEP,T_VECTOR,N_TIMEBINS,MIN_FR_THRESH,MIN_NUM_TRIALS,
+T_BEFORE,T_AFTER,T_BOXCAR_SIZE,T_STEP,T_VECTOR,N_TIMEBINS,MIN_FR_THRESH,MIN_NUM_TRIALS,
 LEARNING_RATES,ALPHA_THRESHOLD,
 COLORS,LINESTYLES,MARKERSTYLES,HATCHSTYLES,
 OVERWRITE_SPIKES,OVERWRITE_LFP,LOAD_BEHAV,LOAD_SPIKES,LOAD_LFP,VERBOSE)
@@ -54,6 +54,7 @@ from TwoStageQLearning_DualBaselineSide import Calc_DistrQlearning_2Targs_DualBa
 from TwoStageQLearning_BaselineSide import Calc_DistrQlearning_2Targs_BaselineSide
 
 
+os.chdir(PROJ_FOLDER)
 
 
 #%% Main
@@ -105,8 +106,8 @@ class ProcessSpikes:
         self.psth_dict = None #not zscored
         self.psth_df = None #zscored
         self.excluded_units = []
-        # self.psth_t_vector = T_VECTOR
-        # self.alignment = ALIGNMENT
+        self.psth_t_vector = T_VECTOR
+        self.alignment = ALIGNMENT
         self.get_psth()
         
         ## Save Out Processed Data
@@ -219,13 +220,11 @@ class ProcessSpikes:
         
         # overall avg and median FR of holds
         if np.mean(fr)>=MIN_FR_THRESH and np.median(fr)>0.01:
+            if self.verbose: print('\n')
             return True
         else:
-            if self.verbose: print('EXCLUDED')
+            if self.verbose: print('EXCLUDED\n')
             return False
-        
-        if self.verbose: print('\n')
-        return
     
     def get_times_align(self):
         '''
@@ -313,6 +312,7 @@ class ProcessSpikes:
             # psth = self.compute_psth(unit_spikes) #psth = (num_trials x num_timebins)
             # fr = np.mean(psth[:,win],axis=1) # shape = 1 x n_trials
             psth = self.count_spikes_boxcar(unit_spikes) #psth = (num_trials x num_timebins)
+            # psth = self.count_spikes_gaussian_smooth(unit_spikes) #psth = (num_trials x num_timebins)
             fr = self.count_spikes_in_time_window(unit_spikes,win_begin=ENCODING_WINDOW[0],win_end=ENCODING_WINDOW[1]) # shape = 1 x n_trials
             
             #see if unit passes inclusion criteria
@@ -365,83 +365,75 @@ class ProcessSpikes:
         return   
     
     
-    # def compute_psth(self,unit_spikes):
-    #     '''
-    #     Method that returns an array of psths for spiking activity aligned to the sample numbers indicated in samples_align
-    #     with firing rates quantized to bins of size samp_resolution.
+    def count_spikes_gaussian_smooth(self,unit_spikes):
+        '''
+        Method that returns an array of psths for spiking activity aligned to the sample numbers indicated in samples_align
+        with firing rates quantized to bins of size samp_resolution.
 
-    #     Input:
-    #     - unit_spikes: arr of all spike times
+        Input:
+        - unit_spikes: arr of all spike times
 
-    #     Output: 
-    #     - psth: T x N array containing the average firing rate over a window of total length N samples for T different
-    #             time points (trials)
-    #     '''        
+        Output: 
+        - psth: T x N array containing the average firing rate over a window of total length N samples for T different
+                time points (trials)
+        '''        
         
-    #     # Add 0.5 sec both before and after in order to incorporate spiking info on either side of the actual window 
-    #     # for smoothing purposes. PSTH is trimmed back down to proper length after smoothing
-    #     extra_t_before = 0.5
-    #     extra_t_after = 0.5
-    #     psth_length = int(np.rint((T_BEFORE + T_AFTER + extra_t_before + extra_t_after)/T_RES))
-    #     num_timepoints = len(self.times_align)
-    #     psth = np.zeros((num_timepoints, psth_length-1))
-    #     # psth = np.zeros((num_timepoints, psth_length))
-    #     smooth_psth = np.zeros(psth.shape)
+        # Add 0.5 sec both before and after in order to incorporate spiking info on either side of the actual window 
+        # for smoothing purposes. PSTH is trimmed back down to proper length after smoothing
+        extra_t_before = 0.5
+        extra_t_after = 0.5
+        psth_length = int(np.rint((T_BEFORE + T_AFTER + extra_t_before + extra_t_after)/T_STEP))
+        num_timepoints = len(self.times_align)
+        smooth_psth = np.zeros((num_timepoints, psth_length-1))
 
-    #     #set smoothing parameters
-    #     # boxcar_length = 5
-    #     # boxcar_window = boxcar(boxcar_length)  # 2 bins before, 2 bins after for boxcar smoothing
-    #     b = sp.signal.windows.gaussian(39, 1)
+        #set smoothing parameters
+        b = sp.signal.windows.gaussian(39, 1) #39 point window
 
-    #     for i, tp in enumerate(self.times_align):
-    #         data = unit_spikes
-    #         t_window = np.arange(tp - T_BEFORE - extra_t_before, tp + T_AFTER + extra_t_after, T_RES)
-    #         hist, bins = np.histogram(data, bins = t_window)
-    #         hist_fr = hist/T_RES
-    #         psth[i,:] = hist_fr[:psth_length-1]
-    #         # psth[i,:] = hist_fr[:psth_length]
-    #         #smooth_psth[i,:] = np.convolve(hist_fr[:psth_length-1], boxcar_window,mode='same')/boxcar_length
-    #         smooth_psth[i,:] = sp.ndimage.convolve1d(hist_fr[:psth_length-1], b/b.sum())
-    #         # smooth_psth[i,:] = sp.ndimage.convolve1d(hist_fr[:psth_length], b/b.sum())
+        for i, tp in enumerate(self.times_align):
+            data = unit_spikes
+            t_window = np.arange(tp - T_BEFORE - extra_t_before, tp + T_AFTER + extra_t_after, T_STEP)
+            hist, bins = np.histogram(data, bins = t_window)
+            hist_fr = hist/T_STEP
+            smooth_psth[i,:] = sp.ndimage.convolve1d(hist_fr[:psth_length-1], b/b.sum())
        
-    #     extra_time_bins_before = int(np.rint(extra_t_before / T_RES))
-    #     extra_time_bins_after = int(np.rint(extra_t_after / T_RES))
+        extra_time_bins_before = int(np.rint(extra_t_before / T_STEP))
+        extra_time_bins_after = int(np.rint(extra_t_after / T_STEP))
         
-    #     smooth_psth_out = smooth_psth[:, extra_time_bins_before:-extra_time_bins_after]
-    #     assert len(T_VECTOR) == np.shape(smooth_psth_out)[1], f'{len(T_VECTOR)} vs {np.shape(smooth_psth_out)[1]}'
+        smooth_psth_out = smooth_psth[:, extra_time_bins_before:-extra_time_bins_after]
+        assert len(T_VECTOR) == np.shape(smooth_psth_out)[1], f'{len(T_VECTOR)} vs {np.shape(smooth_psth_out)[1]}'
         
-    #     return smooth_psth_out
+        return smooth_psth_out # shape (num_trials, N_TIMEBINS)
     
-    def count_spikes_boxcar(self,unit_spike_times):
         
-        num_trials = len(self.times_align)
-        psth = np.zeros((num_trials,N_TIMEBINS))
+    def count_spikes_boxcar(self, unit_spike_times):
+
+        ratio = T_BOXCAR_SIZE / T_STEP
+        assert np.isclose(ratio, round(ratio)) and round(ratio) >= 1, \
+        "T_BOXCAR_SIZE must be a positive integer multiple of T_STEP"
         
-        for i, tp in enumerate(self.times_align):
-            for j in range(N_TIMEBINS):
-                
-                #define boxcar edges
-                begin_edge = tp - T_BEFORE + j*T_BOXCAR_STEP
-                end_edge = begin_edge + T_BOXCAR_SIZE
-                
-                #count spikes within boxcar
-                psth[i,j] = sum((unit_spike_times>begin_edge) & (unit_spike_times<end_edge)) / T_BOXCAR_SIZE
+        k = int(round(ratio))  # fine bins per boxcar
+        n_fine = N_TIMEBINS - 1 + k
+
+        # (num_trials, n_fine + 1) fine-bin edges
+        edges = (self.times_align[:, None] - T_BEFORE) + np.arange(n_fine + 1)[None, :] * T_STEP
+
+        # spike counts per fine bin: one binary search per edge
+        fine_counts = np.diff(np.searchsorted(unit_spike_times, edges, side='left'), axis=1)
+
+        # moving sum of k fine bins via cumulative sum
+        c = np.cumsum(fine_counts, axis=1)
+        c = np.pad(c, ((0, 0), (1, 0)))                # prepend a zero column
+        counts = c[:, k:] - c[:, :-k]                  # shape (num_trials, N_TIMEBINS)
+
+        return counts / T_BOXCAR_SIZE # shape (num_trials, N_TIMEBINS)
         
-        return psth
-    
-    def count_spikes_in_time_window(self,unit_spike_times,win_begin,win_end):
-        # win_begin and win_end are defined in relation to the time alignment point and must be in seconds
-        # e.g. -0.2, 0.6
-        
-        num_trials = len(self.times_align)
-        fr = np.zeros((num_trials))
-        
-        for i, tp in enumerate(self.times_align):
-            
-            #count spikes within boxcar
-            fr[i] = sum((unit_spike_times>tp+win_begin) & (unit_spike_times<tp+win_end)) / (win_end - win_begin)
-        
-        return fr
+    def count_spikes_in_time_window(self, unit_spike_times, win_begin, win_end):
+        # win_begin and win_end are relative to the alignment point, in seconds (e.g. -0.2, 0.6)
+
+        counts = (np.searchsorted(unit_spike_times, self.times_align + win_end, side='left')
+                  - np.searchsorted(unit_spike_times, self.times_align + win_begin, side='right'))
+
+        return counts / (win_end - win_begin)
 
 
 
@@ -558,7 +550,6 @@ class ProcessBehavior:
         
         # Get which side (left or right) each choice was
         choice_side_raw = behavior.GetTargetSideSelection()
-        choice_side = (choice_side_raw-0.5)*2 #make to be -1 or 1
         
         
         # Chop all variables to specified subsession. All later variables are calculated using these.
@@ -569,7 +560,7 @@ class ProcessBehavior:
             instructed_or_freechoice = instructed_or_freechoice[np.nonzero(is_stable_block)]
             rew_probs_1 = rew_probs_1[np.nonzero(is_stable_block)]
             rew_probs_2 = rew_probs_2[np.nonzero(is_stable_block)]
-            choice_side = choice_side[np.nonzero(is_stable_block)]
+            choice_side_raw = choice_side_raw[np.nonzero(is_stable_block)]
             is_volatile_block = is_volatile_block[np.nonzero(is_stable_block)]
             is_stable_block = is_stable_block[np.nonzero(is_stable_block)]
             assert np.all(is_stable_block==1) and np.all(is_volatile_block==0)
@@ -579,7 +570,7 @@ class ProcessBehavior:
             instructed_or_freechoice = instructed_or_freechoice[np.nonzero(is_volatile_block)]
             rew_probs_1 = rew_probs_1[np.nonzero(is_volatile_block)]
             rew_probs_2 = rew_probs_2[np.nonzero(is_volatile_block)]
-            choice_side = choice_side[np.nonzero(is_volatile_block)]
+            choice_side_raw = choice_side_raw[np.nonzero(is_volatile_block)]
             is_stable_block = is_stable_block[np.nonzero(is_volatile_block)]
             is_volatile_block =  is_volatile_block[np.nonzero(is_volatile_block)]
             assert np.all(is_stable_block==0) and np.all(is_volatile_block==1)
@@ -588,6 +579,8 @@ class ProcessBehavior:
         # construct State variable (-1 for stab, +1 for vol)
         state = np.where(is_stable_block,-1,1)
         
+        
+        choice_side = (choice_side_raw-0.5)*2 #make to be -1 or 1
         
         # Calculate value of targets throughout trial
         if Q_learning and learning_rates is not None: #to do a specific learning rate (uses modified version of Rishi's method)
@@ -730,9 +723,10 @@ class ProcessBehavior:
                         # get beahvior according to current learning rates
                         self.get_behavior(Q_learning=True, learning_rates=[pos_alpha,neg_alpha], value_model=value_model)
                         
-                        model_dict['data'][(np.round(pos_alpha,2),np.round(neg_alpha,2))] = self.behavior_df
+                        model_dict['data'][(np.round(pos_alpha,2),np.round(neg_alpha,2))] = self.behavior_df.copy()
+
                     
-            if 'Dual' not in VALUE_MODEL:
+            if 'Dual' not in value_model:
                 model_dict = {'dict layout':'(alpha) : behavior_df',
                             'learning rate grid':grid,
                             'data': dict() }
@@ -742,7 +736,7 @@ class ProcessBehavior:
                     # get beahvior according to current learning rates
                     self.get_behavior(Q_learning=True, learning_rates=[alpha], value_model=value_model)
                     
-                    model_dict['data'][(np.round(alpha,2))] = self.behavior_df
+                    model_dict['data'][(np.round(alpha,2))] = self.behavior_df.copy()
                 
             allmodels_dict_out[value_model] = model_dict
             
@@ -1032,10 +1026,9 @@ class ProcessLFP:
     def get_all_bandpowers(self,overwrite_flag=False):
 
         n_bands = len(FREQ_BANDS)
-        n_areas = len(self.session_areas)
         all_bandpowers = dict()
-        bandpowers = np.zeros((self.n_trials,n_bands,N_TIMEBINS))
         for i,area in enumerate(self.session_areas):
+            bandpowers = np.zeros((self.n_trials,n_bands,N_TIMEBINS))
             for j,freq_band in enumerate(FREQ_BANDS):
                 bandpowers[:,j,:] = self._get_bandpower_area(freq_band,area)
             
@@ -1268,6 +1261,48 @@ def spike_inclusion_sanity():
     
     return
 
+def plot_unit_psth(unit, normalize_across_trials=False, normalize_within_trials=False):
+    """Trial-averaged PSTH (mean +/- SEM) for one unit.
+
+    unit : unit label, e.g. 'Unit C-1-03 braz20260911_03_te2608_u1'
+    normalize_within_trials : z-score each trial across time bins (axis=1)
+    normalize_across_trials : z-score each time bin across trials (axis=0)
+    """
+    # Load session data from the unit label
+    session = unit.split()[-1].rsplit('_', 1)[0]
+    Spikes, Behav, LFP = get_Spikes_Behav_LFP(SESSIONS.index(session), session)
+    psths = Spikes.psth_dict[unit]
+    assert psths.shape[1] == N_TIMEBINS
+    mean_fr = Spikes.raw_fr_df[unit].mean()
+
+    # Normalize as specified (within-trial first)
+    norm_steps = []
+    if normalize_within_trials:
+        psths = sp.stats.zscore(psths, axis=1)
+        norm_steps.append('z-scored within trials')
+    if normalize_across_trials:
+        psths = sp.stats.zscore(psths, axis=0)
+        norm_steps.append('z-scored across trials')
+    norm_str = ', then '.join(norm_steps) if norm_steps else 'raw (no normalization)'
+
+    avg, sem = utils.get_avg_sem(psths, axis=0)
+
+    fig, ax = plt.subplots(layout="constrained")
+    ax.plot(T_VECTOR, avg, color='k')
+    ax.fill_between(T_VECTOR, avg - sem, avg + sem, color='k', alpha=0.2)
+
+    # Dotted line at the unit's trial-averaged FR (only meaningful on the raw-FR scale)
+    if not norm_steps:
+        ax.axhline(mean_fr, color='k', linestyle=':', label=f'mean FR = {mean_fr:.2f}')
+        ax.legend(frameon=False)
+
+    ax.set_xlabel('Time (s)')
+    ax.set_ylabel('FR (z)' if norm_steps else 'FR')
+    ax.set_title(f'{unit}\n{norm_str} (n={psths.shape[0]} trials)')
+    plt.show()
+
+    return fig
+
 
 def load_data(overwrite_spikes=False,overwrite_lfp=False,load_behav=True,load_spikes=True,load_lfp=False,verbose=False):
     
@@ -1297,7 +1332,7 @@ def load_data(overwrite_spikes=False,overwrite_lfp=False,load_behav=True,load_sp
             if utils.does_pkl_exist('Spikes', session,DATA_FOLDER) and not overwrite_spikes:  
                 Spikes = utils.load_pkl('Spikes', session,DATA_FOLDER)
                 
-                #Check that params are the same 
+                # Check that params are the same 
                 if (Spikes.alignment == ALIGNMENT) and np.all(Spikes.psth_t_vector == T_VECTOR):
                     sp_list.append(Spikes)
                 else: #if params are new, overwrite
@@ -1421,3 +1456,20 @@ class SubsessionVsFR_Analysis:
             
         
         return
+
+
+
+#%% Run
+
+# _=plot_unit_psth(unit='Unit A-1-19 braz20260728_03_te2536_u1', normalize_across_trials=False, normalize_within_trials=False)
+# _=plot_unit_psth(unit='Unit A-1-19 braz20260728_03_te2536_u1', normalize_across_trials=False, normalize_within_trials=True)
+
+# _=plot_unit_psth(unit='Unit D-1-10 braz20260728_03_te2536_u1', normalize_across_trials=False, normalize_within_trials=False)
+# _=plot_unit_psth(unit='Unit D-1-10 braz20260728_03_te2536_u1', normalize_across_trials=False, normalize_within_trials=True)
+
+# _=plot_unit_psth(unit='Unit C-1-26 braz20260803_03_te2548_u1', normalize_across_trials=False, normalize_within_trials=False)
+# _=plot_unit_psth(unit='Unit C-1-26 braz20260803_03_te2548_u1', normalize_across_trials=False, normalize_within_trials=True)
+
+# _=plot_unit_psth(unit='Unit D-1-10 braz20260803_03_te2548_u1', normalize_across_trials=False, normalize_within_trials=False)
+# _=plot_unit_psth(unit='Unit D-1-10 braz20260803_03_te2548_u1', normalize_across_trials=False, normalize_within_trials=True)
+

@@ -271,9 +271,9 @@ def same_sign(arr):
     arr = np.asarray(arr)
     return bool(np.all(arr >= 0) or np.all(arr <= 0))
 
-#%% Regression
+#### Regression
 
-def linear_encoding_regression(spikes,behavior,normalize_fr_across_trials=True):
+def linear_encoding_regression(spikes,behavior,normalize_fr_across_trials=False):
     '''
     Parameters
     ----------
@@ -591,7 +591,7 @@ def get_rsqrs_from_LRs(stable_or_volatile, fr_df, Behavior, neuron_type_df, lear
 
  
 
-#%% data IO and transforms
+#### data IO and transforms
 def dict_to_arr(d: dict):
     '''
     for when theres a dictionary of arrays of the same size

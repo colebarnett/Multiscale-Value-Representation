@@ -24,6 +24,7 @@ import pandas as pd
 # import matplotlib.lines as mlines
 from matplotlib import pyplot as plt
 # import matplotlib.patches as mpatches
+from matplotlib.colors import Normalize
 # from matplotlib.colors import BoundaryNorm
 # from numpy.polynomial.polynomial import polyfit
 
@@ -36,13 +37,51 @@ from Whitehall_Globals import (SUBSESSIONS,SESSIONS,
 PROJ_FOLDER,BMI_FOLDER,DATA_FOLDER,NS_FOLDER,NSX_FOLDER,
 REGRESSOR_SUPERSET_DICT,ALL_REGRESSORS,FREQ_BANDS,AREAS,REW_PROBS,
 VALUE_MODEL,ALIGNMENT,HOLD_DURATION,ENCODING_WINDOW,
-T_BEFORE,T_AFTER,T_BOXCAR_SIZE,T_BOXCAR_STEP,T_VECTOR,N_TIMEBINS,MIN_FR_THRESH,MIN_NUM_TRIALS,
+T_BEFORE,T_AFTER,T_BOXCAR_SIZE,T_STEP,T_VECTOR,N_TIMEBINS,MIN_FR_THRESH,MIN_NUM_TRIALS,
 LEARNING_RATES,ALPHA_THRESHOLD,
 COLORS,LINESTYLES,MARKERSTYLES,HATCHSTYLES)
+
 
 os.chdir(PROJ_FOLDER)
 
 #%% Main
+
+
+def _timebin_lin_reg(psth,behav_df,value_type,normalize_across_trials):
+    # regress fr against the given behavior calculated for this learning rate and set of regressors
+    # do this for each timebin
+    
+    fits = [utils.linear_encoding_regression(psth[:,k],behav_df,normalize_across_trials) for k in range(N_TIMEBINS)]
+    
+    fit_fpvals = np.array([f.f_pvalue for f in fits])
+    reg_pvals = np.array([f.pvalues[value_type] for f in fits])
+    beta_coefs = np.array([f.params[value_type] for f in fits])
+    rsqrs = np.array([f.rsquared for f in fits])
+    lls = np.array([f.llf for f in fits])
+    
+    return fit_fpvals, reg_pvals, beta_coefs, rsqrs, lls
+
+def _lr_timebin_lin_reg(learning_rates,Behavior,psth_subsess,trials,regressors,neuron_type,value_model,normalize_across_trials):
+    # Do _timebin_lin_reg() but for any given learning rate(s)
+    
+    #get behav with any lrs for the current subsess
+    Behavior.get_behavior(Q_learning=True,learning_rates=learning_rates,value_model=value_model)
+    behav_subsess = Behavior.behavior_df[regressors].iloc[trials]
+    
+    # regress fr against the behavior calculated for this learning rate and set of regressors
+    # do this for each timebin
+    fit_fpvals, reg_pvals, beta_coefs, rsqrs, lls = _timebin_lin_reg(psth_subsess,behav_subsess,neuron_type,normalize_across_trials)
+    
+    return fit_fpvals, reg_pvals, beta_coefs, rsqrs, lls
+
+def _best_ll_lr_timebin_lin_reg(learning_rates,Behavior,psth,trials,regressors,neuron_type,value_model,normalize_across_trials,n_consec):
+    # Do _lr_timebin_lin_reg() and return the avg of the best N log likelihoods, where N=ENCODING_NCONSEC
+    
+    _, _, _, _, lls = _lr_timebin_lin_reg(learning_rates,Behavior,psth,trials,regressors,neuron_type,value_model,normalize_across_trials)
+
+    return utils.mean_of_top_n_of_arr(lls,n_consec)
+
+
 
 class Process_LearningRates:
     
@@ -62,7 +101,7 @@ class Process_LearningRates:
 
             try:
                 lr_grid_behav_dict = utils.load_pkl('LR_Grid_behavior_dfs_dict',session,DATA_FOLDER)
-            except:
+            except FileNotFoundError:
                 print('Need to run get_learning_rate_grid_behavior first!')
                 return
             
@@ -70,12 +109,12 @@ class Process_LearningRates:
             Spikes, Behav, _ = get_Spikes_Behav_LFP(s,session)
             
             learning_rate_df = self.get_learning_rates(Spikes.psth_dict,Behav,lr_grid_behav_dict,
-                                   value_model='DualBaselineSide',
-                                   do_even_num_trials=True,
-                                   normalize_within_trials=False,
-                                   normalize_across_trials=True,
-                                   encoding_alpha_thresh=0.005, #significance threshold for each timebin
-                                   n_consec=3, #num of consecutive significant time bins needed to be determined as encoding):     
+                                   value_model,
+                                   do_even_num_trials,
+                                   normalize_within_trials,
+                                   normalize_across_trials,
+                                   encoding_alpha_thresh, #significance threshold for each timebin
+                                   n_consec, #num of consecutive significant time bins needed to be determined as encoding):     
                                    )
                 
             utils.save_csv(learning_rate_df,file_save_name,session,DATA_FOLDER)
@@ -112,45 +151,13 @@ class Process_LearningRates:
                            ):
         
         ## Define functions that will be used here
-        def _timebin_lin_reg(psth,behav_df,value_type):
-            # regress fr against the given behavior calculated for this learning rate and set of regressors
-            # do this for each timebin
-            
-            fits = [utils.linear_encoding_regression(psth[:,k],behav_df,normalize_across_trials) for k in range(N_TIMEBINS)]
-            
-            fit_fpvals = np.array([f.f_pvalue for f in fits])
-            reg_pvals = np.array([f.pvalues[value_type] for f in fits])
-            beta_coefs = np.array([f.params[value_type] for f in fits])
-            rsqrs = np.array([f.rsquared for f in fits])
-            lls = np.array([f.llf for f in fits])
-            
-            return fit_fpvals, reg_pvals, beta_coefs, rsqrs, lls
-        
-        def _lr_timebin_lin_reg(learning_rates,Behavior,psth,trials,regressors):
-            # Do timebin_lin_reg() but for any given learning rate(s)
-            
-            #get behav with any lrs for the current subsess
-            Behavior.get_behavior(Q_learning=True,learning_rates=learning_rates,value_model=value_model)
-            behav_subsess = Behavior.behavior_df[regressors].iloc[trials]
-            
-            # regress fr against the behavior calculated for this learning rate and set of regressors
-            # do this for each timebin
-            fit_fpvals, reg_pvals, beta_coefs, rsqrs, lls = _timebin_lin_reg(psth_subsess,behav_subsess,neuron_type)
-            
-            return fit_fpvals, reg_pvals, beta_coefs, rsqrs, lls
-        
-        def _best_ll_lr_timebin_lin_reg(learning_rates,Behavior,psth,trials,regressors):
-            # Do lr_timebin_lin_reg() and return the avg of the best N log likelihoods, where N=ENCODING_NCONSEC
-            
-            _, _, _, _, lls = _lr_timebin_lin_reg(learning_rates,Behavior,psth,trials,regressors)
-
-            return utils.mean_of_top_n_of_arr(lls,n_consec)
         
         
         
         
+        behavior_df_orig = Behavior.behavior_df.copy() 
     
-        units = psth_dict.keys
+        units = psth_dict.keys()
         print(f'{len(units)} neurons')
         
         #this is an array of lrs to test
@@ -160,9 +167,9 @@ class Process_LearningRates:
         for stable_or_volatile in SUBSESSIONS:        
             
             if do_even_num_trials:
-                trials = utils.get_trials_even_num(Behavior.behavior_df,stable_or_volatile)
+                trials = utils.get_trials_even_num(behavior_df_orig,stable_or_volatile)
             else:
-                trials = utils.get_trials(Behavior.behavior_df,stable_or_volatile)
+                trials = utils.get_trials(behavior_df_orig,stable_or_volatile)
         
             if not len(trials) > 1: #if no trials for current subsession
                 print(f'No trials for {stable_or_volatile}. Skipping!')    
@@ -177,7 +184,7 @@ class Process_LearningRates:
                 
                 #get psths for unit
                 psths = psth_dict[unit] #shape = n_trials x n_timebins
-                assert psths.shape == (len(Behavior.behavior_df), N_TIMEBINS)
+                assert psths.shape == (len(behavior_df_orig), N_TIMEBINS)
                 
                 #normalize if specified
                 if normalize_within_trials:
@@ -194,12 +201,14 @@ class Process_LearningRates:
                     best_rsqr = 0.
                     best_learning_rates = ['None','None']
                     neuron_type = 'None'
+                    betas = 'None'
+                    bin_idxs = 'None'
                 
                     ##Grid search
                     for pos_alpha in learning_rate_grid:
                         for neg_alpha in learning_rate_grid:
                             
-                            pos_alpha, neg_alpha = np.round([pos_alpha,neg_alpha],decimals=2) # to help with floating point errors
+                            pos_alpha, neg_alpha = np.round([pos_alpha,neg_alpha],decimals=2).astype(float) # to help with floating point errors
                             behavior_df = lr_grid_behav_dict[value_model]['data'][(pos_alpha, neg_alpha)]
                             
                             # get set of regressors 
@@ -209,7 +218,7 @@ class Process_LearningRates:
                                 
                                 # regress fr against the behavior calculated for this learning rate and set of regressors
                                 # do this for each timebin
-                                fit_fpvals, reg_pvals, beta_coefs, rsqrs, lls = _timebin_lin_reg(psth_subsess,behav_subsess,neuron_type,N_TIMEBINS)
+                                fit_fpvals, reg_pvals, beta_coefs, rsqrs, lls = _timebin_lin_reg(psth_subsess,behav_subsess,value_type,normalize_across_trials)
                                 
                                 # only consider if regression and value regressor are both significant
                                 is_signif,signif_bin_idxs = utils.find_sig_bins(fit_fpvals, reg_pvals, encoding_alpha_thresh, n_consec)
@@ -234,14 +243,17 @@ class Process_LearningRates:
                         nll = lambda *args: -1*_best_ll_lr_timebin_lin_reg(*args)
                         x0 = best_learning_rates  # [pos_alpha, neg_alpha]
                         result_A = sp.optimize.minimize(nll, x0, 
-                        		   args=(Behavior,psth_subsess,trials,regressors),
+                        		   args=(Behavior,psth_subsess,trials,regressors,neuron_type,
+                                   value_model,normalize_across_trials,n_consec),
                         		   bounds=[(0.01,1), (0.01,1)],
                         		   method='Nelder-Mead',
                                    tol=1e-4)
                         [pos_alpha,neg_alpha] = result_A["x"]
                         
                         ## Redo timebin regs with optimized lrs to see if it is actually better
-                        fit_fpvals, reg_pvals, beta_coefs, rsqrs, lls = _lr_timebin_lin_reg([pos_alpha,neg_alpha],Behavior,psth_subsess,neuron_type,regressors)
+                        fit_fpvals, reg_pvals, beta_coefs, rsqrs, lls = \
+                        _lr_timebin_lin_reg([pos_alpha, neg_alpha], Behavior, psth_subsess, 
+                                            trials, regressors, neuron_type, value_model, normalize_across_trials)
                         
                         # only consider if regression and value regressor are both significant
                         is_signif,signif_bin_idxs = utils.find_sig_bins(fit_fpvals, reg_pvals, encoding_alpha_thresh, n_consec)
@@ -254,7 +266,7 @@ class Process_LearningRates:
                             if avg_rsqr > best_rsqr:
                                 best_rsqr = avg_rsqr
                                 best_learning_rates = [pos_alpha,neg_alpha]
-                                neuron_type = value_type
+                                # neuron_type = value_type # this isnt changed by the optimizer
                                 betas = beta_coefs[signif_bin_idxs]
                                 bin_idxs = signif_bin_idxs
                             
@@ -278,13 +290,15 @@ class Process_LearningRates:
                     ## Do regression for all learning rate combos
                     ## Keep regressor set and learning rate(s) that fit best
                     best_rsqr = 0.
-                    best_learning_rates = 'None'
+                    best_learning_rates = ['None']
                     neuron_type = 'None'
+                    betas = 'None'
+                    bin_idxs = 'None'
                 
                     ##Grid search
                     for alpha in learning_rate_grid:
                             
-                        alpha = np.round(alpha,decimals=2) # to help with floating point errors
+                        alpha = np.round(alpha,decimals=2).astype(float) # to help with floating point errors
                         behavior_df = lr_grid_behav_dict[value_model]['data'][(alpha)]
                         
                         # get set of regressors 
@@ -294,7 +308,7 @@ class Process_LearningRates:
                             
                             # regress fr against the behavior calculated for this learning rate and set of regressors
                             # do this for each timebin
-                            fit_fpvals, reg_pvals, beta_coefs, rsqrs, lls = _timebin_lin_reg(psth_subsess,behav_subsess,neuron_type,N_TIMEBINS)
+                            fit_fpvals, reg_pvals, beta_coefs, rsqrs, lls = _timebin_lin_reg(psth_subsess,behav_subsess,value_type,normalize_across_trials)
                             
                             # only consider if regression and value regressor are both significant
                             is_signif,signif_bin_idxs = utils.find_sig_bins(fit_fpvals, reg_pvals, encoding_alpha_thresh, n_consec)
@@ -319,14 +333,17 @@ class Process_LearningRates:
                         nll = lambda *args: -1*_best_ll_lr_timebin_lin_reg(*args)
                         x0 = best_learning_rates  # [alpha]
                         result_A = sp.optimize.minimize(nll, x0, 
-                        		   args=(Behavior,psth_subsess,trials,regressors),
-                        		   bounds=[(0.01,1), (0.01,1)],
+                        		   args=(Behavior,psth_subsess,trials,regressors,neuron_type,
+                                   value_model,normalize_across_trials,n_consec),
+                        		   bounds=[(0.01,1)],
                         		   method='Nelder-Mead',
                                    tol=1e-4)
                         [alpha] = result_A["x"]
                         
                         ## Redo timebin regs with optimized lrs to see if it is actually better
-                        fit_fpvals, reg_pvals, beta_coefs, rsqrs, lls = _lr_timebin_lin_reg([alpha],Behavior,psth_subsess,neuron_type,regressors)
+                        fit_fpvals, reg_pvals, beta_coefs, rsqrs, lls = \
+                            _lr_timebin_lin_reg([alpha], Behavior, psth_subsess, 
+                                                trials, regressors, neuron_type, value_model, normalize_across_trials)
                         
                         # only consider if regression and value regressor are both significant
                         is_signif,signif_bin_idxs = utils.find_sig_bins(fit_fpvals, reg_pvals, encoding_alpha_thresh, n_consec)
@@ -339,7 +356,7 @@ class Process_LearningRates:
                             if avg_rsqr > best_rsqr:
                                 best_rsqr = avg_rsqr
                                 best_learning_rates = [alpha]
-                                neuron_type = value_type
+                                # neuron_type = value_type # this isnt changed by the optimizer
                                 betas = beta_coefs[signif_bin_idxs]
                                 bin_idxs = signif_bin_idxs
                             
@@ -358,6 +375,8 @@ class Process_LearningRates:
                                 
         learning_rate_df = pd.DataFrame(df_rows_learning_rates) #rows: units x subsessions
         # utils.save_csv(learning_rate_df,'LR',"debug",DATA_FOLDER)
+        
+        Behavior.behavior_df = behavior_df_orig   # restore original behavior
 
         return learning_rate_df
 
@@ -386,6 +405,8 @@ class LearningRate_Analysis:
             self.lr_dfs.append(learning_rate_df)
        
         self.allsess_lr_df = utils.merge_sessions_df(self.lr_dfs)
+        utils.save_csv(self.allsess_lr_df,file_name,'',DATA_FOLDER)
+
         
         if do_stable_first_only:
             suptitle = 'Stable to Volatile Sessions'
@@ -403,6 +424,7 @@ class LearningRate_Analysis:
         # self.plot_learning_rate_scatter_2(self.allsess_lr_df,self.allsess_nt_df,suptitle,self.fig_folder)
         # self.plot_learning_rate_scatter_all_combined(self.allsess_lr_df,self.allsess_nt_df,suptitle,self.fig_folder)
         # self.plot_winbias_hist(self.allsess_lr_df,self.allsess_nt_df,suptitle,self.fig_folder)
+        
         # self.new_scatter_hists(self.allsess_lr_df)
         
         self.plot_learning_rate_hist_neuron_type(file_name,self.allsess_lr_df,'Qchosen',f'{file_name}\nQchosen - {suptitle}',self.fig_folder)
@@ -413,7 +435,28 @@ class LearningRate_Analysis:
         return
     
     
-    
+    @staticmethod
+    def compare_rsqr(files,names):
+        
+
+        
+        means, sems = {}, {}
+        for file,name in zip(files,names):
+            df = utils.load_csv(file,'',DATA_FOLDER)
+            df = df.dropna(subset=['Neuron Type'])   # drop units with no fit (R² = 0)
+            g = df.groupby('Subsession')['R-Squared']
+            means[name] = g.mean()[SUBSESSIONS]
+            sems[name] = g.sem()[SUBSESSIONS]
+        
+        means = pd.DataFrame(means)
+        sems = pd.DataFrame(sems)
+        means.index = sems.index = SUBSESSIONS
+        
+        means.plot.bar(yerr=sems, capsize=4, rot=0)
+        plt.ylabel('Mean R²')
+        plt.tight_layout()
+        plt.show()
+        return
     
     
     def new_scatter_hists(self,learning_rate_df):
@@ -424,7 +467,7 @@ class LearningRate_Analysis:
             
             area_df = utils.area_parser(learning_rate_df,area)
             df = area_df.dropna(subset=['Neuron Type'])
-            df = df[df['Unit'].str.endswith(condition)]
+            df = df[df['Subsession'] == condition]
             neg, pos, r2 = df['Neg Learning Rate'], df['Pos Learning Rate'], df['R-Squared']
             
             fig = plt.figure(figsize=(7, 7))
@@ -483,7 +526,7 @@ class LearningRate_Analysis:
                 for i,pos_neg in enumerate(['Pos','Neg']):
                     
                     # Get stable and volatile lrs
-                    alltr_learning_rate_df = area_type_learning_rate_df[area_type_learning_rate_df['Unit'].str.contains('all trials')]
+                    alltr_learning_rate_df = area_type_learning_rate_df[area_type_learning_rate_df['Subsession'] == 'all trials']
                     alltrs = pd.to_numeric(alltr_learning_rate_df[f'{pos_neg} Learning Rate'].values)
                     #hists
                     ax=axs[i]
@@ -506,8 +549,8 @@ class LearningRate_Analysis:
                 for i,pos_neg in enumerate(['Pos','Neg']):
                     
                     # Get stable and volatile lrs
-                    stab_learning_rate_df = area_type_learning_rate_df[area_type_learning_rate_df['Unit'].str.contains('stable')]
-                    vol_learning_rate_df = area_type_learning_rate_df[area_type_learning_rate_df['Unit'].str.contains('volatile')]
+                    stab_learning_rate_df = area_type_learning_rate_df[area_type_learning_rate_df['Subsession'] == 'stable block']
+                    vol_learning_rate_df = area_type_learning_rate_df[area_type_learning_rate_df['Subsession'] == 'volatile block']
                     stabs = pd.to_numeric(stab_learning_rate_df[f'{pos_neg} Learning Rate'].values)
                     vols = pd.to_numeric(vol_learning_rate_df[f'{pos_neg} Learning Rate'].values)
                     
@@ -532,57 +575,57 @@ class LearningRate_Analysis:
                     
                     
                     
-                if 'dual' not in file_name:
+            if 'dual' not in file_name:
+                
+                #all trials
+                fig,ax=plt.subplots(layout='constrained')
                     
-                    #all trials
-                    fig,ax=plt.subplots(layout='constrained')
-                        
-                    # Get stable and volatile lrs
-                    alltr_learning_rate_df = area_type_learning_rate_df[area_type_learning_rate_df['Unit'].str.contains('all trials')]
-                    alltrs = pd.to_numeric(alltr_learning_rate_df['Learning Rate'].values)
-                    # alltrs = pd.to_numeric(alltr_learning_rate_df['Learning Rate'].str.removeprefix('[').str.removesuffix(']').values)
-                    #hists
-                    ax.hist(alltrs,label=f'all trials, n={len(alltrs)}',bins=20,range=(0,1),alpha=0.5,color='tab:green')
-                    #mean markers
-                    y_max1 = np.max(np.histogram(alltrs,bins=20,range=(0,1))[0])
-                    y_max = np.max(y_max1)
-                    ax.plot(np.mean(alltrs),y_max,marker='v',color='tab:green')
-                    #plot details
-                    ax.set_title('LR Hist')
-                    ax.set_ylabel('Number of neurons')
-                    ax.set_xlabel('Learning Rate')
-                    ax.legend()
-                    fig.suptitle(suptitle + f'\n{area}')
+                # Get stable and volatile lrs
+                alltr_learning_rate_df = area_type_learning_rate_df[area_type_learning_rate_df['Subsession'] == 'all trials']
+                alltrs = pd.to_numeric(alltr_learning_rate_df['Learning Rate'].values)
+                # alltrs = pd.to_numeric(alltr_learning_rate_df['Learning Rate'].str.removeprefix('[').str.removesuffix(']').values)
+                #hists
+                ax.hist(alltrs,label=f'all trials, n={len(alltrs)}',bins=20,range=(0,1),alpha=0.5,color='tab:green')
+                #mean markers
+                y_max1 = np.max(np.histogram(alltrs,bins=20,range=(0,1))[0])
+                y_max = np.max(y_max1)
+                ax.plot(np.mean(alltrs),y_max,marker='v',color='tab:green')
+                #plot details
+                ax.set_title('LR Hist')
+                ax.set_ylabel('Number of neurons')
+                ax.set_xlabel('Learning Rate')
+                ax.legend()
+                fig.suptitle(suptitle + f'\n{area}')
+                
+                
+                #stable vs volatile overlay
+                fig,ax=plt.subplots(layout='constrained')
                     
-                    
-                    #stable vs volatile overlay
-                    fig,ax=plt.subplots(layout='constrained')
-                        
-                    # Get stable and volatile lrs
-                    stab_learning_rate_df = area_type_learning_rate_df[area_type_learning_rate_df['Unit'].str.contains('stable')]
-                    vol_learning_rate_df = area_type_learning_rate_df[area_type_learning_rate_df['Unit'].str.contains('volatile')]
-                    stabs = pd.to_numeric(stab_learning_rate_df['Learning Rate'].values)
-                    vols = pd.to_numeric(vol_learning_rate_df['Learning Rate'].values)
-                    # stabs = pd.to_numeric(stab_learning_rate_df['Learning Rate'].str.removeprefix('[').str.removesuffix(']').values)
-                    # vols = pd.to_numeric(vol_learning_rate_df['Learning Rate'].str.removeprefix('[').str.removesuffix(']').values)
-                    
-                    #stats
-                    res = sp.stats.ttest_ind(stabs, vols, equal_var=True)
-                    #hists
-                    ax.hist(vols,label=f'volatile, n={len(vols)}',bins=20,range=(0,1),alpha=0.5,color='tab:blue')
-                    ax.hist(stabs,label=f'stable, n={len(stabs)}',bins=20,range=(0,1),alpha=0.5,color='tab:orange')
-                    #mean markers
-                    y_max1 = np.max(np.histogram(vols,bins=20,range=(0,1))[0])
-                    y_max2 = np.max(np.histogram(stabs,bins=20,range=(0,1))[0])
-                    y_max = np.max([y_max1,y_max2])
-                    ax.plot(np.mean(vols),y_max,marker='v',color='tab:blue')
-                    ax.plot(np.mean(stabs),y_max,marker='v',color='tab:orange')
-                    #plot details
-                    ax.set_title(f'LR Hist\np={res.pvalue:.4f}')
-                    ax.set_ylabel('Number of neurons')
-                    ax.set_xlabel('Learning Rate')
-                    ax.legend()
-                    fig.suptitle(suptitle + f'\n{area}')
+                # Get stable and volatile lrs
+                stab_learning_rate_df = area_type_learning_rate_df[area_type_learning_rate_df['Subsession'] == 'stable block']
+                vol_learning_rate_df = area_type_learning_rate_df[area_type_learning_rate_df['Subsession'] == 'volatile block']
+                stabs = pd.to_numeric(stab_learning_rate_df['Learning Rate'].values)
+                vols = pd.to_numeric(vol_learning_rate_df['Learning Rate'].values)
+                # stabs = pd.to_numeric(stab_learning_rate_df['Learning Rate'].str.removeprefix('[').str.removesuffix(']').values)
+                # vols = pd.to_numeric(vol_learning_rate_df['Learning Rate'].str.removeprefix('[').str.removesuffix(']').values)
+                
+                #stats
+                res = sp.stats.ttest_ind(stabs, vols, equal_var=True)
+                #hists
+                ax.hist(vols,label=f'volatile, n={len(vols)}',bins=20,range=(0,1),alpha=0.5,color='tab:blue')
+                ax.hist(stabs,label=f'stable, n={len(stabs)}',bins=20,range=(0,1),alpha=0.5,color='tab:orange')
+                #mean markers
+                y_max1 = np.max(np.histogram(vols,bins=20,range=(0,1))[0])
+                y_max2 = np.max(np.histogram(stabs,bins=20,range=(0,1))[0])
+                y_max = np.max([y_max1,y_max2])
+                ax.plot(np.mean(vols),y_max,marker='v',color='tab:blue')
+                ax.plot(np.mean(stabs),y_max,marker='v',color='tab:orange')
+                #plot details
+                ax.set_title(f'LR Hist\np={res.pvalue:.4f}')
+                ax.set_ylabel('Number of neurons')
+                ax.set_xlabel('Learning Rate')
+                ax.legend()
+                fig.suptitle(suptitle + f'\n{area}')
                 
         return  
  
@@ -679,52 +722,134 @@ class LearningRate_Analysis:
         
         return    
     
-    def rainbow_plots():
-        salkdjf #move plot_temporal_encoding and do_rainbow_plots from encoding analysis to here.
-        #make it so taht plot_temporal_encoding loops through units like plot_scatter_tuning_curves_valeu does.
+    @staticmethod
+    def rainbow_temporal_encoding_plots(unit, regressor, learning_rates=None, value_model=VALUE_MODEL, alpha=0.05, n_consec=3, 
+                                        n_value_bins=6, normalize_across_trials=True, normalize_within_trials=False):
+        """Rainbow plot for one unit.
+    
+        Top: trial-averaged PSTHs, split into bins by the value of `regressor`.
+        Bottom: OLS beta for `regressor` at each time bin (all regressors fit jointly),
+                red = p<=alpha, blue = p<0.1, grey = n.s.
+    
+        unit      : unit label, e.g. 'Unit C-1-03 braz20260911_03_te2608_u1'
+        regressor : column of the session's behavior_df to plot
+        n_value_bins : number of regressor-value groups (rainbow lines)
+        """
+    
+        # Load session data from the unit label
+        session = unit.split()[-1].rsplit('_', 1)[0]  # "Unit C-1-03 braz20260911_03_te2608_u1" -> 'braz20260911_03_te2608'
+        Spikes, Behav, LFP = get_Spikes_Behav_LFP(SESSIONS.index(session), session)
+        psths = Spikes.psth_dict[unit]
+        behavior_df_orig = Behav.behavior_df.copy()
+        assert psths.shape == (len(behavior_df_orig), N_TIMEBINS)
+        
+        #normalize as specified
+        if normalize_within_trials:
+            psths = sp.stats.zscore(psths,axis=1)
+        if normalize_across_trials:
+            psths = sp.stats.zscore(psths,axis=0)
+        
+        # Get the set of regressors that goes with the specified regressor
+        try:
+            regs = REGRESSOR_SUPERSET_DICT[regressor]
+        except KeyError:
+            regs = ALL_REGRESSORS
+    
+        # If learning rates are specified, do regressions based on values computed with those learning rates
+        if learning_rates:
+            fit_fpvals, reg_pvals, beta_coefs, rsqrs, lls = \
+                _lr_timebin_lin_reg(learning_rates,Behav,psths,np.arange(len(behavior_df_orig)),
+                                    regs,regressor,value_model,normalize_across_trials)
+                
+            Behav.get_behavior(Q_learning=True,learning_rates=learning_rates,value_model=value_model)
+            values = Behav.behavior_df[regressor].to_numpy()
+                
+        # If learning rates aren't specified, do regression using behavioral learning rate
+        else:
+            fit_fpvals, reg_pvals, beta_coefs, rsqrs, lls = \
+                _timebin_lin_reg(psths,behavior_df_orig[regs],regressor,normalize_across_trials)
+            values = behavior_df_orig[regressor].to_numpy()
+            
+        
+        # Find if and which bins significantly encode the regressor
+        is_sig, sig_bins = utils.find_sig_bins(reg_pvals, fit_fpvals, alpha, n_consec)
+    
+        # Bin trials by regressor value (equal-width, non-overlapping bins)
+        
+        edges = np.linspace(values.min(), values.max(), n_value_bins + 1)
+        value_bin_idx = np.digitize(values, edges[1:-1])  # 0 .. n_value_bins-1
+        centers = (edges[:-1] + edges[1:]) / 2
+        cmap = plt.cm.jet
+        norm = Normalize(edges[0], edges[-1])
+    
+        fig, (ax1, ax2) = plt.subplots(2, 1, sharex=True, height_ratios=[2, 1], layout="constrained")
+    
+        # Top: PSTH per value bin
+        for j in range(n_value_bins):
+            in_bin = value_bin_idx == j
+            if not in_bin.any():
+                continue
+            avg, sem = utils.get_avg_sem(psths[in_bin], axis=0)
+            color = cmap(norm(centers[j]))
+            ax1.plot(T_VECTOR, avg, color=color)
+            ax1.fill_between(T_VECTOR, avg - sem, avg + sem, color=color, alpha=0.1)
+        ax1.set_ylabel('FR')
+        fig.colorbar(plt.cm.ScalarMappable(norm=norm, cmap=cmap),
+                     ax=ax1, location='top', label=regressor)
+    
+        # Bottom: beta over time, colored by significance
+        colors = np.where(reg_pvals <= alpha, 'red', np.where(reg_pvals < 0.1, 'blue', 'grey'))
+        ax2.scatter(T_VECTOR, beta_coefs, c=colors)
+        ax2.axhline(0, color='k')
+        ax2.set_ylabel('Beta coeff')
+        ax2.set_xlabel('Time (s)')
+    
+        fig.suptitle(unit)
+        plt.show()
+        
+        Behav.behavior_df = behavior_df_orig   # restore original behavior
+        return fig, is_sig, sig_bins
 
-        return
     
 
  
     
-#%% Run
+#### Run
 
-### Get behavior for all learning rate grids (needs only be run once)
+#%% Get behavior for all learning rate grids (needs only be run once)
 # Process_LearningRates.get_learning_rate_grid_behavior()
 
+#%% Get best learning rate for each neuron
 
-### Get best learning rate for each neuron
+# file_name = 'LearningRates_dualbaslineside_evenntrials_acrosstrnorm_alpha005_nconsec3'
+# _ = Process_LearningRates(  value_model='DualBaselineSide',
+#                             do_even_num_trials=True,
+#                             normalize_within_trials=False,
+#                             normalize_across_trials=True,
+#                             encoding_alpha_thresh=0.005,
+#                             n_consec=3,     
+#                             file_save_name=file_name)
 
-file_name = 'LearningRates_dualbaslineside_evenntrials_acrosstrnorm_alpha005_nconsec3'
-_ = Process_LearningRates(  value_model='DualBaselineSide',
-                            do_even_num_trials=True,
-                            normalize_within_trials=False,
-                            normalize_across_trials=True,
-                            encoding_alpha_thresh=0.005,
-                            n_consec=3,     
-                            file_save_name=file_name)
-
-file_name = 'LearningRates_baslineside_evenntrials_acrosstrnorm_alpha005_nconsec3'
+file_name = 'LearningRates_baslineside_evenntrials_nonorm_alpha005_nconsec3'
 _ = Process_LearningRates(  value_model='BaselineSide',
                             do_even_num_trials=True,
                             normalize_within_trials=False,
-                            normalize_across_trials=True,
+                            normalize_across_trials=False,
                             encoding_alpha_thresh=0.005,
                             n_consec=3,     
                             file_save_name=file_name)
 
-file_name = 'LearningRates_dualbaslineside_evenntrials_bothnorm_alpha005_nconsec3'
-_ = Process_LearningRates(  value_model='DualBaselineSide',
-                            do_even_num_trials=True,
-                            normalize_within_trials=True,
-                            normalize_across_trials=True,
-                            encoding_alpha_thresh=0.005,
-                            n_consec=3,     
-                            file_save_name=file_name)
+# file_name = 'LearningRates_dualbaslineside_evenntrials_bothnorm_alpha005_nconsec3'
+# _ = Process_LearningRates(  value_model='DualBaselineSide',
+#                             do_even_num_trials=True,
+#                             normalize_within_trials=True,
+#                             normalize_across_trials=True,
+#                             encoding_alpha_thresh=0.005,
+#                             n_consec=3,     
+#                             file_save_name=file_name)
 
 
-### Analyze learning rates
+#%% Analyze learning rates
 
 # file_name = 'LearningRates_dualbaslineside_evenntrials_acrosstrnorm_alpha005_nconsec3'
 # _ = LearningRate_Analysis(file_name,do_stable_first_only=False,do_volatile_first_only=False)
@@ -734,6 +859,32 @@ _ = Process_LearningRates(  value_model='DualBaselineSide',
 
 # file_name = 'LearningRates_dualbaslineside_evenntrials_bothnorm_alpha005_nconsec3'
 # _ = LearningRate_Analysis(file_name,do_stable_first_only=False,do_volatile_first_only=False)
+
+
+#%% Compare rsqr of single vs dual lr
+
+# files = ['LearningRates_dualbaslineside_evenntrials_acrosstrnorm_alpha005_nconsec3',
+#          'LearningRates_baslineside_evenntrials_acrosstrnorm_alpha005_nconsec3']
+# names = ['Dual',
+#          'Single']
+
+# LearningRate_Analysis.compare_rsqr(files,names)
+
+#%% Rainbow Plots of specific units
+# unit, regressor, learning_rates, value_model = "Unit D-1-10 braz20260728_03_te2536_u1", 'Q2', [0.05,0.6], 'DualBaselineSide'
+# unit, regressor, learning_rates, value_model = "Unit D-1-32 braz20260728_03_te2536_u1", 'Qchosen', [0.8,0.35], 'DualBaselineSide'
+# unit, regressor, learning_rates, value_model = "Unit D-1-27 braz20260728_03_te2536_u1", 'Q2', [0.5,0.5], 'DualBaselineSide'
+# unit, regressor, learning_rates, value_model = "Unit D-1-27 braz20260728_03_te2536_u1", 'Qchosen', [], 'DualBaselineSide'
+# unit, regressor, learning_rates, value_model = "Unit A-1-19 braz20260728_03_te2536_u1", 'Qchosen', [], 'DualBaselineSide'
+
+# fig,is_sig,sig_bins = \
+#     LearningRate_Analysis.rainbow_temporal_encoding_plots(
+#             unit, regressor, learning_rates, value_model,
+#             alpha=0.005, n_consec=3, n_value_bins=8, 
+#             normalize_across_trials=True, normalize_within_trials=False)
+    
+    # need to debug. why arent betas changing when I change from default lrs to specific lrs?
+    # also need to do if normacross and normwithin vs normacross not within and normwihtin not across
 
 
 

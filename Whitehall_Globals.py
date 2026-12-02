@@ -12,29 +12,29 @@ import numpy as np
 OVERWRITE_SPIKES=False
 OVERWRITE_LFP=False
 LOAD_BEHAV=True
-LOAD_SPIKES=False
+LOAD_SPIKES=True
 LOAD_LFP=False
 VERBOSE=False
 
 SUBSESSIONS = ['all trials','stable block','volatile block']
 
 SESSIONS = [
-            "braz20260728_03_te2536",
-            "braz20260729_03_te2539",
-            "braz20260730_03_te2542",
-            "braz20260731_03_te2545",
-            "braz20260803_03_te2548",
-            "braz20260804_03_te2551",
-            "braz20260805_03_te2554",
-            "braz20260806_03_te2557",
-            "braz20260810_03_te2560",
+            # "braz20260728_03_te2536",
+            # "braz20260729_03_te2539",
+            # "braz20260730_03_te2542",
+            # "braz20260731_03_te2545",
+            # "braz20260803_03_te2548",
+            # "braz20260804_03_te2551",
+            # "braz20260805_03_te2554",
+            # "braz20260806_03_te2557",
+            # "braz20260810_03_te2560",
             # "braz20260811_03_te2563", #too few trials (1044), excluded
             # "braz20260812_03_te2566", #too few trials (939), excluded
-            "braz20260813_03_te2569", 
-            "braz20260814_03_te2572", 
-            "braz20260817_03_te2575", 
-            "braz20260818_03_te2578", 
-            "braz20260821_03_te2581", 
+            # "braz20260813_03_te2569", 
+            # "braz20260814_03_te2572", 
+            # "braz20260817_03_te2575", 
+            # "braz20260818_03_te2578", 
+            # "braz20260821_03_te2581", 
             "braz20260824_03_te2584", 
             "braz20260827_03_te2587",
             # "braz20260828_03_te2590", #too few trials (1039), excluded
@@ -50,10 +50,10 @@ SESSIONS = [
             "braz20260924_03_te2622",
             "braz20260925_03_te2625",
             "braz20261001_03_te2628",
-            # # # "braz20261002_05_te2633", #too few trials (747), excluded
+            # "braz20261002_05_te2633", #too few trials (747), excluded
             "braz20261007_03_te2636",
-            # # "braz20261008_03_te2639", #too few trials (845), excluded
-            # # "braz20261009_03_te2642", #too few trials (1041), excluded
+            # "braz20261008_03_te2639", #too few trials (845), excluded
+            # "braz20261009_03_te2642", #too few trials (1041), excluded
             ]
 
 QCHOSEN_REGRESSORS = [
@@ -70,13 +70,14 @@ QCHOSEN_REGRESSORS = [
                     'ChoiceExploit ⊥ Qch',
                     'ChoiceSide',
                     'Time',
+                    #'State', #this is correlated with time but since they are nuisance idc
                     # 'Time x Time',
                     # 'Log_Time',
                     # 'State ⊥ Time',
                     # 'RPE',
                     # 'absRPE',
                     # 'Prev_Reward',
-                    'Prev_Rew ⊥ Qch', #residualized to Qchosen since they are moderately correlate
+                    'Prev_Rew ⊥ Qch', #residualized to Qchosen since they are moderately correlated
                     # 'Qch ⊥ Prev_Rew',     
                     ]
 
@@ -94,6 +95,7 @@ Q1_REGRESSORS = [
                     'ChoiceExploit ⊥ Q1',
                     'ChoiceSide',
                     'Time',
+                    #'State', #this is correlated with time but since they are nuisance idc
                     # 'Time x Time',
                     # 'Log_Time',
                     # 'State ⊥ Time',
@@ -118,6 +120,7 @@ Q2_REGRESSORS = [
                     'ChoiceExploit ⊥ Q2',
                     'ChoiceSide',
                     'Time',
+                    #'State', #this is correlated with time but since they are nuisance idc
                     # 'Time x Time',
                     # 'Log_Time',
                     # 'State ⊥ Time',
@@ -169,21 +172,11 @@ ENCODING_WINDOW = (0.0,0.6) #window over which neuron encoding is determined [s]
 
 T_BEFORE = 0 #how far to look before alignment point [s]
 T_AFTER = 1.2 #how far to look after alignment point [s]
-T_BOXCAR_SIZE = 0.1
-T_BOXCAR_STEP = 0.05
-T_VECTOR = np.round(np.arange(-T_BEFORE, T_AFTER-T_BOXCAR_STEP, T_BOXCAR_STEP),decimals=2)
+T_BOXCAR_SIZE = 0.150 #size of timebins in which spikes are counted [s]
+T_STEP = 0.025 #how much to step the timebin along [s]
+T_VECTOR = np.round(np.arange(-T_BEFORE, T_AFTER-T_STEP, T_STEP),decimals=2)
 N_TIMEBINS = len(T_VECTOR)
 
-#NOW DEFINED IN LR ANALYSIS SCRIPT
-# ENCODING_ALPHA = 0.005 #significance threshold for each timebin
-# ENCODING_NCONSEC = 3 #num of consecutive significant time bins needed to be determined as encoding
-
-# #From old psth way of doing things
-# T_BEFORE = 0.1 #how far to look before alignment point [s]
-# T_AFTER = 0.7 #how far to look after alignment point [s]
-# T_RES = 0.05 #time resolution ; size of time bins [s]
-# T_VECTOR = np.round(np.arange(-T_BEFORE+T_RES, T_AFTER, T_RES),decimals=2)
-# N_TIMEBINS = len(T_VECTOR)
 
 if 'Dual' in VALUE_MODEL:
     LEARNING_RATES = np.linspace(start=0.05,stop=0.95,num=19) #used for dual learning rates
@@ -222,3 +215,16 @@ NSX_FOLDER = os.path.join(BMI_FOLDER, 'riglib', 'blackrock')
 
     
 os.chdir(PROJ_FOLDER)
+
+print('OVERWRITE_SPIKES: ',OVERWRITE_SPIKES)
+print('OVERWRITE_LFP: ',OVERWRITE_LFP)
+print('LOAD_BEHAV: ',LOAD_BEHAV)
+print('LOAD_SPIKES: ',LOAD_SPIKES)
+print('LOAD_LFP: ',LOAD_LFP)
+print('VERBOSE: ',VERBOSE)
+print('VALUE_MODEL: ',VALUE_MODEL)
+print('len(SESSIONS): ',len(SESSIONS))
+
+
+input('\n\nIf this is correct, press enter to continue. If not, press ctrl+c to stop.\n\n')
+    

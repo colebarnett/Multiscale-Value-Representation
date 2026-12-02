@@ -6,7 +6,7 @@ Created on Fri Nov 20 13:30:10 2026
 """
 #### Libraries, Paths, and Imports
 import os
-# import sys
+import sys
 # import gif
 # import copy
 import time
@@ -24,21 +24,30 @@ import statsmodels.formula.api as sm_api
 import matplotlib.lines as mlines
 from matplotlib import pyplot as plt
 import matplotlib.patches as mpatches
+import matplotlib as mpl
+from matplotlib.colors import Normalize, TwoSlopeNorm
 # from matplotlib.colors import BoundaryNorm
 # from numpy.polynomial.polynomial import polyfit
 
 import Whitehall_utils as utils
 # from file_info import get_block_info, get_area_info
-import DecisionMakingBehavior_Whitehall as BehaviorAnalysis
+
 from Whitehall_Processing import (ProcessSpikes,ProcessBehavior,get_Spikes_Behav_LFP,
 SPIKES_LIST,BEHAV_LIST,LFP_LIST) #data is loaded here
 from Whitehall_Globals import (SUBSESSIONS,SESSIONS,
 PROJ_FOLDER,BMI_FOLDER,DATA_FOLDER,NS_FOLDER,NSX_FOLDER,
 REGRESSOR_SUPERSET_DICT,ALL_REGRESSORS,FREQ_BANDS,AREAS,REW_PROBS,
 VALUE_MODEL,ALIGNMENT,HOLD_DURATION,ENCODING_WINDOW,
-T_BEFORE,T_AFTER,T_BOXCAR_SIZE,T_BOXCAR_STEP,T_VECTOR,N_TIMEBINS,MIN_FR_THRESH,MIN_NUM_TRIALS,
+T_BEFORE,T_AFTER,T_BOXCAR_SIZE,T_STEP,T_VECTOR,N_TIMEBINS,MIN_FR_THRESH,MIN_NUM_TRIALS,
 LEARNING_RATES,ALPHA_THRESHOLD,
 COLORS,LINESTYLES,MARKERSTYLES,HATCHSTYLES)
+
+# Add paths for necessary packages to search path
+sys.path.insert(1,BMI_FOLDER) 
+sys.path.insert(2, NS_FOLDER) 
+sys.path.insert(3,os.path.join(PROJ_FOLDER,'utils'))
+
+import DecisionMakingBehavior_Whitehall as BehaviorAnalysis
 
 os.chdir(PROJ_FOLDER)
 
@@ -662,7 +671,7 @@ class BehaviorPlots:
             ax.fill_betweenx(y,edges[edge_num],edges[edge_num+1],color='k',alpha=0.15)
         
         #plot labels
-        ax.set_title('Modeled Values vs Actual Reward Probability')
+        ax.set_title('Modeled Values')
         ax.legend()
         ax.set_xlabel('Trials')
         ax.set_ylabel('Value')
@@ -673,6 +682,125 @@ class BehaviorPlots:
             utils.save_svg(fig,self.session,'ValueVsRewProb',PROJ_FOLDER)
         
         return fig,ax
+      
+
+
+    def plot_values_lr_grid(self, num_targs=2, trials_to_plot=(0, 200),
+                    dual_color_by='pos', dual_other_alpha=None,
+                    cmap='viridis', save_flag=False):
+        """
+        Plot Q values across the presaved learning-rate grid.
+
+        Loads LR_Grid_behavior_dfs_dict for `session` and makes one figure per
+        value model (dual and single learning rate). Each learning rate is one
+        line, colored by its value, with a colorbar. Q1 and Q2 go in separate
+        rows that share the colorbar.
+
+        session : str or None
+            Session to load. Defaults to self.session.
+        dual_color_by : 'pos', 'neg', or 'diff'
+            What sets line color in the dual-LR figure. 'diff' colors by
+            (pos alpha - neg alpha) on a diverging colormap centered at 0.
+        dual_other_alpha : float or None
+            If set (with dual_color_by 'pos' or 'neg'), plot only runs where the
+            *other* alpha equals this value, i.e. a 1D slice of the grid.
+            If None, all 19 x 19 runs are plotted.
+
+        Returns dict {value_model: (fig, axs)}.
+        """
+        start, end = trials_to_plot
+        q_cols = ['Q1', 'Q2'][:num_targs]
+
+        allmodels = utils.load_pkl('LR_Grid_behavior_dfs_dict', self.session, DATA_FOLDER)
+
+        figs = {}
+        for value_model, model_dict in allmodels.items():
+            dual = 'Dual' in value_model
+            grid = np.asarray(model_dict['learning rate grid'])
+
+            # ---- collect (color value, behavior_df) for each run ----
+            runs = []
+            for key, df in model_dict['data'].items():
+                if dual:
+                    pos, neg = key
+                    if dual_color_by == 'diff':
+                        cval = pos - neg
+                    elif dual_color_by in ('pos', 'neg'):
+                        cval, other = (pos, neg) if dual_color_by == 'pos' else (neg, pos)
+                        if dual_other_alpha is not None and not np.isclose(other, dual_other_alpha):
+                            continue
+                    else:
+                        raise ValueError("dual_color_by must be 'pos', 'neg', or 'diff'")
+                else:
+                    cval = key
+                runs.append((cval, df))
+
+            if not runs:
+                raise ValueError(f'No runs for {value_model} with dual_other_alpha={dual_other_alpha}; '
+                                 f'grid values are {np.round(grid, 2)}')
+            runs.sort(key=lambda r: r[0])  # draw in color order
+
+            # ---- colormap / normalization ----
+            if dual and dual_color_by == 'diff':
+                span = grid.max() - grid.min()
+                norm = TwoSlopeNorm(vmin=-span, vcenter=0, vmax=span)
+                cmap_obj = plt.get_cmap('coolwarm')
+                cbar_label = r'$\alpha_+ - \alpha_-$'
+            else:
+                norm = Normalize(vmin=grid.min(), vmax=grid.max())
+                cmap_obj = plt.get_cmap(cmap)
+                if dual:
+                    sym = r'\alpha_+' if dual_color_by == 'pos' else r'\alpha_-'
+                    cbar_label = f'${sym}$'
+                else:
+                    cbar_label = r'$\alpha$'
+
+            # ---- plot ----
+            ref_df = runs[0][1]
+            stop = min(end, len(ref_df))
+            x = np.arange(start, stop)
+
+            fig, axs = plt.subplots(len(q_cols), 1, sharex=True, sharey=True,
+                                    squeeze=False, layout='constrained',
+                                    figsize=(8, 3 * len(q_cols)))
+            axs = axs[:, 0]
+
+            for cval, df in runs:
+                color = cmap_obj(norm(cval))
+                for ax, q in zip(axs, q_cols):
+                    ax.plot(x, df[q].iloc[start:stop].to_numpy(),
+                            color=color, lw=0.8, alpha=0.7)
+
+            # shade every other block (positional x, so correct for any start)
+            rew = ref_df['Rew_prob_1'].iloc[start:stop].to_numpy()
+            edges = np.nonzero(np.diff(rew))[0] + start + 1  # first trial of each new block
+            if len(edges) % 2:                                # odd -> last shaded block runs to end
+                edges = np.append(edges, stop)
+            for ax, q in zip(axs, q_cols):
+                for e0, e1 in zip(edges[::2], edges[1::2]):
+                    ax.axvspan(e0, e1, color='k', alpha=0.15, lw=0)
+                ax.set_ylabel(f'{q} value')
+                ax.set_ylim(-0.05, 1.05)
+
+            axs[0].set_title('Modeled Values over Learning Rate Grid')
+            axs[-1].set_xlabel('Trials')
+            axs[-1].set_xlim(start, stop - 1)
+
+            sm = mpl.cm.ScalarMappable(norm=norm, cmap=cmap_obj)
+            fig.colorbar(sm, ax=axs, label=cbar_label)
+
+            title = f'{self.session}\n{value_model}'
+            if dual and dual_other_alpha is not None and dual_color_by != 'diff':
+                other_sym = r'\alpha_-' if dual_color_by == 'pos' else r'\alpha_+'
+                title += f'  (${other_sym}$ = {dual_other_alpha})'
+            fig.suptitle(title)
+
+            if save_flag:
+                utils.save_svg(fig, self.session, f'ValueVsRewProb_LRgrid_{value_model}', PROJ_FOLDER)
+
+            figs[value_model] = (fig, axs)
+
+        return figs
 
     
     def plot_values_vs_rewprob(self,num_targs=2,trials_to_plot=[0,200],save_flag=False):
@@ -1026,3 +1154,43 @@ def plot_behavior_new(session_to_plot=''):
             Behav.plot_choices_vs_rewprob(num_targs=1,num_trials_to_plot=300,save_flag=False)
             
     return 
+
+
+
+#%% Run
+
+
+## Test LR Grid
+# session, subsession, trials = "braz20260911_03_te2608", 'all trials', (1000,1200)
+# # session, subsession, trials = "braz20260909_03_te2602", 'all trials', (0,100)
+
+# bp=BehaviorPlots(session,subsession)
+
+# _=bp.plot_values_lr_grid(num_targs=2, trials_to_plot=trials,
+#                 dual_color_by='pos', dual_other_alpha=0.5,
+#                 cmap='viridis', save_flag=False)
+
+
+
+## Test imposing LRs and recalculating value
+# session, subsession, trials = SESSIONS[0], 'all trials', (1000,1200)
+
+# BEHAV_LIST[0].get_behavior()
+# bp=BehaviorPlots(session,subsession)
+# _=bp.plot_values_vs_rewprob(num_targs=2,trials_to_plot=trials,save_flag=False)
+
+# BEHAV_LIST[0].get_behavior(True,[0.1,0.1],'DualBaselineSide')
+# bp=BehaviorPlots(session,subsession)
+# _=bp.plot_values_vs_rewprob(num_targs=2,trials_to_plot=trials,save_flag=False)
+
+# BEHAV_LIST[0].get_behavior(True,[0.7,0.7],'DualBaselineSide')
+# bp=BehaviorPlots(session,subsession)
+# _=bp.plot_values_vs_rewprob(num_targs=2,trials_to_plot=trials,save_flag=False)
+
+# BEHAV_LIST[0].get_behavior(True,[0.7,0.1],'DualBaselineSide')
+# bp=BehaviorPlots(session,subsession)
+# _=bp.plot_values_vs_rewprob(num_targs=2,trials_to_plot=trials,save_flag=False)
+
+# BEHAV_LIST[0].get_behavior(True,[0.1,0.7],'DualBaselineSide')
+# bp=BehaviorPlots(session,subsession)
+# _=bp.plot_values_vs_rewprob(num_targs=2,trials_to_plot=trials,save_flag=False)

@@ -31,8 +31,6 @@ from matplotlib.colors import Normalize
 import Whitehall_utils as utils
 from file_info import get_block_info, get_area_info
 import DecisionMakingBehavior_Whitehall as BehaviorAnalysis
-from Whitehall_Processing import (ProcessSpikes,ProcessBehavior,get_Spikes_Behav_LFP,
-SPIKES_LIST,BEHAV_LIST,LFP_LIST) #data is loaded here
 from Whitehall_Globals import (SUBSESSIONS,SESSIONS,
 PROJ_FOLDER,BMI_FOLDER,DATA_FOLDER,NS_FOLDER,NSX_FOLDER,
 REGRESSOR_SUPERSET_DICT,ALL_REGRESSORS,FREQ_BANDS,AREAS,REW_PROBS,
@@ -48,7 +46,9 @@ os.chdir(PROJ_FOLDER)
 
 class Regressor_Analysis:
     
-    def __init__(self):
+    def __init__(self,DATA):
+        
+        self.DATA = DATA
         
         # set of all regressors, no interactions
         # self.all_regs = [
@@ -243,9 +243,7 @@ class Regressor_Analysis:
     def get_reg_corr_matrix(self):
         
         reg_corr_matrices=[]
-        for s,session in enumerate(SESSIONS):
-            
-            Spikes, Behav, LFP = get_Spikes_Behav_LFP(s,session)
+        for s, session, Spikes, Behav, LFP in self.DATA.items():
             
             reg_corr_matrices.append(Behav.get_behavior_var_corr(self.all_regs))
             
@@ -288,9 +286,7 @@ class Regressor_Analysis:
                     for reg in self.all_regs:
                         metric_out_dict[str(reg)] = []
                         
-                        for s,session in enumerate(SESSIONS):
-                            
-                            Spikes, Behav, LFP = get_Spikes_Behav_LFP(s,session)
+                        for s, session, Spikes, Behav, LFP in self.DATA.items():
                             behavior_df = Behav.behavior_df
                             
                             if PCA_or_singleunit == 'PCs':
@@ -440,9 +436,11 @@ class Regressor_Analysis:
 
 class PCA_Analysis:
     
-    def __init__(self,overwrite_flag=False):#,pct_var_explained):
+    def __init__(self,DATA,overwrite_flag=False):#,pct_var_explained):
         # assert pct_var_explained<=1., 'Express percent as a decimal! (e.g. 50%=0.5)'
         # self.pct_var_explained = pct_var_explained
+        
+        self.DATA = DATA
         
         self.min_num_units = 6
         
@@ -461,10 +459,8 @@ class PCA_Analysis:
     def get_n_dims_scree(self):
         
         n_dims_dict=dict()
-        for s,session in enumerate(SESSIONS):
+        for s, session, Spikes, Behav, LFP in self.DATA.items():
             n_dims_dict[session]=dict()
-            
-            Spikes, Behav, LFP = get_Spikes_Behav_LFP(s,session)
             
             for area in AREAS:
                                
@@ -515,9 +511,8 @@ class PCA_Analysis:
     def get_PCs(self,n_dims_dict):
         
         pcs_dfs_dict=dict()
-        for s,session in enumerate(SESSIONS):
+        for s, session, Spikes, Behav, LFP in self.DATA.items():
             pcs_dfs_dict[session]=dict()
-            Spikes, Behav, LFP = get_Spikes_Behav_LFP(s,session)
             
             for area in AREAS:
                 
@@ -542,15 +537,13 @@ class PCA_Analysis:
         return pcs_dfs_dict
     
     @staticmethod
-    def get_n_dims_pctvar_hist():
+    def get_n_dims_pctvar_hist(DATA):
         pct_vars = [0.5,0.6,0.7,0.8,0.9] 
         min_num_units = 3
        
         for pct_var_explained in pct_vars:
             n_dims_list = []
-            for s,session in enumerate(SESSIONS):
-                
-                Spikes, Behav, LFP = get_Spikes_Behav_LFP(s,session)
+            for s, session, Spikes, Behav, LFP in DATA.items():
                 
                 for area in AREAS:
     
@@ -583,9 +576,7 @@ class PCA_Analysis:
     
     def get_PCs_encoding_type(self):
         
-        for s,session in enumerate(SESSIONS):
-                
-            Spikes, Behav, LFP = get_Spikes_Behav_LFP(s,session)
+        for s, session, Spikes, Behav, LFP in self.DATA.items():
             
             for area in AREAS:
                 
@@ -697,9 +688,7 @@ class PCA_Analysis:
     def get_PC_learning_rate(self):
         
             
-        for s,session in enumerate(SESSIONS):
-            
-            Spikes, Behav, LFP = get_Spikes_Behav_LFP(s,session)
+        for s, session, Spikes, Behav, LFP in self.DATA.items():
             
             for area in AREAS:
                 
@@ -720,18 +709,16 @@ class PCA_Analysis:
     
     
     @staticmethod
-    def plot_PCA_trajs(list_of_sessions,num_trials_to_plot):
+    def plot_PCA_trajs(DATA,list_of_sessions,num_trials_to_plot):
         
         color = 'blue'
     
-        PCA = PCA_Analysis(overwrite_flag = False)
+        PCA = PCA_Analysis(DATA,overwrite_flag = False)
         
-        for s,session in enumerate(SESSIONS):        
+        for s, session, Spikes, Behav, LFP in DATA.items():        
             
             if session not in list_of_sessions:
                 continue
-            
-            Spikes, Behav, LFP = get_Spikes_Behav_LFP(s,session)
             
             for area in AREAS:
                 try:
@@ -763,10 +750,8 @@ class PCA_Analysis:
     def get_rsqrs(self):
 
         rsqrs_dict = {stable_or_volatile: [] for stable_or_volatile in SUBSESSIONS}
-        for s,session in enumerate(SESSIONS):
+        for s, session, Spikes, Behav, LFP in self.DATA.items():
             start=time.time()
-            
-            Spikes, Behav, LFP = get_Spikes_Behav_LFP(s,session)
             
             for area in AREAS:
                 
@@ -807,20 +792,6 @@ class PCA_Analysis:
 
 
 
-
-
-def do_rainbow_plots():
-    
-    for s,session in enumerate(SESSIONS):
-        
-        Spikes,Behav,LFP = get_Spikes_Behav_LFP(s,session)
-        # NEED TO DO FOR EACH NEURON TYPE??
-        for unit,psth_arr in Spikes.psth_dict.items():
-        
-            _ = plot_temporal_encoding(psth_arr, unit, Behav.behavior_df[QCHOSEN_REGRESSORS], 'Qchosen')
-        xx
-        
-    return
 
 class NeuronType_Analysis:
     
@@ -1006,3 +977,68 @@ class NeuronType_Analysis:
          utils.save_svg(fig, f'RegBarChart_{suptitle}', fig_folder,PROJ_FOLDER)
          
          return  
+     
+     
+class SubsessionVsFR_Analysis:
+    
+    def __init__(self,DATA):
+    
+        fr_dicts = {} #each item in dict is a list of subsession fr for a unit
+        raw_fr_dicts = {} #each item in dict is a list of subsession fr for a unit
+        for s, session, Spikes, Behav, LFP in DATA.items():
+            
+            units = Spikes.fr_df.columns
+            for unit in units:
+            
+                fr_dicts[unit] = []
+                raw_fr_dicts[unit] = []
+                for subsession in SUBSESSIONS:
+                    trials = utils.get_trials(Behav.behavior_df,subsession)
+                    
+                    raw_fr = Spikes.raw_fr_df[unit].iloc[trials] #vector of FRs for subsession trials
+                    raw_fr_dicts[unit].append(np.mean(raw_fr))
+                    
+                    fr = Spikes.fr_df[unit].iloc[trials] #vector of FRs for subsession trials
+                    fr_dicts[unit].append(np.mean(fr))
+       
+        self.plot_paired_frs(fr_dicts,'Z-scored FR')
+        self.plot_paired_frs(raw_fr_dicts,'Raw FR')
+            
+        return
+    
+    def plot_paired_frs(self,fr_dicts,title):
+        print('\n\n')
+        print(title)
+        fig,ax=plt.subplots(layout='constrained')
+        
+        units = fr_dicts.keys()
+        
+        #paired dots
+        for unit in units:
+            ax.plot(fr_dicts[unit],'o-',alpha=0.2)
+            
+        # mean and sem
+        fr_list=[]
+        for i,subsession in enumerate(SUBSESSIONS):
+            frs_subsess = [frs[i] for frs in fr_dicts.values()] #itr thru units and get fr for current subsess
+            avg,sem = utils.get_avg_sem(frs_subsess,axis=0)
+            fr_list.append(frs_subsess)
+            
+            ax.errorbar(i,avg,yerr=sem,color='k')
+            
+            print('-'*15)
+            print(subsession)
+            print(f'Avg +/- sem FR: {avg:.4f} +/- {sem:.4f}')
+            
+        print('-'*15)
+        print('Stable vs Volatile')
+        res = sp.stats.ttest_rel(fr_list[1], fr_list[2], equal_var=True)
+        print(res)
+            
+        ax.set_xticks(np.arange(len(SUBSESSIONS)),SUBSESSIONS)
+        ax.set_ylabel('Avg FR')
+        ax.set_title(f'FR for each unit for each subsession\nn={len(units)}')
+        fig.suptitle(title)
+            
+        
+        return

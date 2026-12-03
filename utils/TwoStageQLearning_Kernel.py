@@ -60,7 +60,7 @@ def Calc_DistrQlearning_2Targs_Kernel(parameters, Q_initial, chosen_target, rewa
 			ck_bonus = ck_weight * (CK_high[i+1] - CK_low[i+1])
 			
 			# Softmax with kernel (NO lapse)
-			prob_choice_low[i+1] = 1./(1. + np.exp(beta*(Q_high[i+1] - Q_low[i+1]) + beta*ck_bonus))
+			prob_choice_low[i+1] = 1./(1. + np.exp(beta*(Q_high[i+1] - Q_low[i+1]) + ck_bonus))
 			prob_choice_high[i+1] = 1. - prob_choice_low[i+1]
 
 			accuracy = np.append(accuracy, (prob_choice_high[i+1] >= 0.5)&(chosen_target[i+1]==2) or 

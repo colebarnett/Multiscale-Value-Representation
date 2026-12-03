@@ -171,8 +171,9 @@ class ProcessSpikes:
             spike_waveforms.append([]) #initiate list of spike waveforms for this unit
             
             for spike_idx in range(unit.item_count):
-                self.spike_times[i].append(unit.get_segment_data(spike_idx)[0])
-                spike_waveforms[i].append(unit.get_segment_data(spike_idx)[1])
+                spike_time,spike_waveform = unit.get_segment_data(spike_idx)
+                self.spike_times[i].append(spike_time)
+                spike_waveforms[i].append(spike_waveform)
             
             if self.verbose:
                 print(f'{self.unit_labels[i]} - Avg FR: {unit.item_count/recording_duration:.2f} Hz. ({i+1}/{len(unit_idxs)})')
@@ -192,7 +193,7 @@ class ProcessSpikes:
         #spike_times_dict = utils.load_pkl('spike_times_dict',self.session,DATA_FOLDER) #OLD WAY USING ABOVE GET SPIKE TIMES METHOD
         try:
             spike_times_dict = utils.load_pkl_2('goodunits_spike_times_dict',self.session,DATA_FOLDER)
-        except:
+        except FileNotFoundError:
             print('Spikes not manually sorted!!!!!!!!!!!!!!')
             self.get_spike_times()
             spike_times_dict = utils.load_pkl('spike_times_dict',self.session,DATA_FOLDER)
@@ -309,6 +310,9 @@ class ProcessSpikes:
         for unit,unit_label in enumerate(self.unit_labels):
             
             unit_spikes = np.array(self.spike_times[unit])
+            
+            assert np.all(np.diff(unit_spikes) >= 0) #make sure spike times are sorted. If they aren't it breaks some counting methods
+            
             # psth = self.compute_psth(unit_spikes) #psth = (num_trials x num_timebins)
             # fr = np.mean(psth[:,win],axis=1) # shape = 1 x n_trials
             psth = self.count_spikes_boxcar(unit_spikes) #psth = (num_trials x num_timebins)
@@ -465,6 +469,10 @@ class ProcessBehavior:
         self.has_mat = False # For syncing
         self.check_files()
         
+        assert self.has_hdf, FileNotFoundError(f'.hdf file not found! Session: {self.session}')
+        self.hdf_file = self.file_prefix + '.hdf'        
+        self.behavior = BehaviorAnalysis.ChoiceBehavior_Whitehall([self.hdf_file]) #method needs hdf filenames in a list
+        
         ## Get Behavior
         self.behavior_df = None
         self.get_behavior()
@@ -527,29 +535,31 @@ class ProcessBehavior:
         ## change and switch over time. LV will now denoted the lower of the two targets
         ## at any given time.
         
-        assert self.has_hdf, FileNotFoundError(f'.hdf file not found! Session: {self.session}')
-        
-        self.hdf_file = self.file_prefix + '.hdf'        
-        
-        #load behavior over all hdf files at once for behavioral data section
-        behavior = BehaviorAnalysis.ChoiceBehavior_Whitehall([self.hdf_file]) #method needs hdf filenames in a list
+
         
         # get choices, rewards, and trial type
-        choices,rewards,instructed_or_freechoice = behavior.GetChoicesAndRewards()
+        choices,rewards,instructed_or_freechoice = self.behavior.GetChoicesAndRewards()
         
         # get block info (stable or volatile)
-        if behavior.is_stable_block is not None:
-            is_stable_block = behavior.is_stable_block
-            is_volatile_block = behavior.is_volatile_block
+        if self.behavior.is_stable_block is not None:
+            is_stable_block = self.behavior.is_stable_block
+            is_volatile_block = self.behavior.is_volatile_block
         else:
             is_stable_block, is_volatile_block = get_block_info(self.session)
             is_stable_block, is_volatile_block = is_stable_block[:len(choices)], is_volatile_block[:len(choices)] #trim to actual num of trials
 
         # Actual reward probability of each target throughout task
-        rew_probs_2, rew_probs_1 = behavior.reward_probabilityH, behavior.reward_probabilityL
+        rew_probs_2, rew_probs_1 = self.behavior.reward_probabilityH, self.behavior.reward_probabilityL
         
         # Get which side (left or right) each choice was
-        choice_side_raw = behavior.GetTargetSideSelection()
+        choice_side_raw = self.behavior.GetTargetSideSelection()
+        
+        # reward of prev trial, relevant for choice epoch
+        # prev reward for first trial doesnt exist, so I put 0.
+        # also need to chop off last elemnt from array to make lengths the same
+        # also make -1/1
+        prev_reward_temp =  np.concat([np.array([0]),rewards[:-1]])    
+        prev_reward = np.where(prev_reward_temp,1,-1)
         
         
         # Chop all variables to specified subsession. All later variables are calculated using these.
@@ -561,6 +571,7 @@ class ProcessBehavior:
             rew_probs_1 = rew_probs_1[np.nonzero(is_stable_block)]
             rew_probs_2 = rew_probs_2[np.nonzero(is_stable_block)]
             choice_side_raw = choice_side_raw[np.nonzero(is_stable_block)]
+            prev_reward = prev_reward[np.nonzero(is_stable_block)]
             is_volatile_block = is_volatile_block[np.nonzero(is_stable_block)]
             is_stable_block = is_stable_block[np.nonzero(is_stable_block)]
             assert np.all(is_stable_block==1) and np.all(is_volatile_block==0)
@@ -571,6 +582,7 @@ class ProcessBehavior:
             rew_probs_1 = rew_probs_1[np.nonzero(is_volatile_block)]
             rew_probs_2 = rew_probs_2[np.nonzero(is_volatile_block)]
             choice_side_raw = choice_side_raw[np.nonzero(is_volatile_block)]
+            prev_reward = prev_reward[np.nonzero(is_volatile_block)]
             is_stable_block = is_stable_block[np.nonzero(is_volatile_block)]
             is_volatile_block =  is_volatile_block[np.nonzero(is_volatile_block)]
             assert np.all(is_stable_block==0) and np.all(is_volatile_block==1)
@@ -602,7 +614,7 @@ class ProcessBehavior:
             [Q1,Q2] = [value_dict['Q_low'],value_dict['Q_high']]
             self.Q_learning_params = value_dict['params']
         else: # do empirical value 
-            [Q1,Q2], _ = behavior.CalcValue_2Targs(choices,rewards,win_sz=10,smooth=True)
+            [Q1,Q2], _ = self.behavior.CalcValue_2Targs(choices,rewards,win_sz=10,smooth=True)
         
         # split choices for each targ into own variable  
         Q1_choices = np.where(choices==1,1,0)
@@ -633,12 +645,7 @@ class ProcessBehavior:
         # pos_rpe[pos_rpe<0] = 0 #for positive rpe, set all negative rpes to zero
         # neg_rpe[neg_rpe>0] = 0 #for negative rpe, set all positive rpes to zero        
         
-        # reward of prev trial, relevant for choice epoch
-        # prev reward for first trial doesnt exist, so I put 0.
-        # also need to chop off last elemnt from array to make lengths the same
-        # also make -1/1
-        prev_reward_temp =  np.concat([np.array([0]),rewards[:-1]])    
-        prev_reward = np.where(prev_reward_temp,1,-1)
+
                     
         # Split Q1 and Q2 into Qlow and Qhigh. Also do for choices
         Q1_is_low = Q1 < Q2
@@ -946,8 +953,8 @@ class ProcessLFP:
         return snippets # (trials x chs x samples)
 
 
-    def filter_line_noise(self,sig):
-        
+    def filter_line_noise(self,sig): 
+        XX #LINE NOISE SHOULD BE FILTERED OVER THE WHOLE FILE ONCE AT THE BEGINNING. THEN FOR EACH BAND, BANDPASS ONCE OVER THE WHOLE FILE AT THE BEGINNING. THIS GETS RID OF EDGE ARTIFACTS.
         #set up to notch filter out 60,120,180 Hz line noise
         Q=30 #quality factor
         b60,a60 = sp.signal.iirnotch(60.,Q,self.fs) #this is done after downsampling would be done
@@ -1007,14 +1014,15 @@ class ProcessLFP:
         f_lo = FREQ_BANDS[freq_band][0]
         f_hi = FREQ_BANDS[freq_band][1]
         
-        band_power_chs = np.zeros((n_chs,self.n_trials,N_TIMEBINS))
+        band_power_chs = np.zeros((n_chs,self.n_trials,N_TIMEBINS_LFP))
         for i,ch in enumerate(chs):
             for trial in range(self.n_trials):
                 snip = self.snips[trial,ch,:]
                 snip_filt = bandpass_filter(snip,f_lo,f_hi,self.fs)
                 snip_sq = snip_filt*snip_filt
                 
-                for k in range(N_TIMEBINS):
+                for k in range(N_TIMEBINS_LFP):
+                    xx #THIS COULD BE VECOTRIZED USING STRIDED MEANS
                     win_start, win_end = k, k+1 # [timebin #]
                     band_power_chs[i,trial,k] = np.mean(snip_sq[win_start:win_end])
                     
@@ -1039,269 +1047,6 @@ class ProcessLFP:
 
 
     
-
-def run_value_model_comparison():
-    
-    aics_list=[]
-    for s,session in enumerate(SESSIONS):
-        
-        hdf_file = os.path.join(DATA_FOLDER, session, session + '.hdf')
-        vmc = ValueModelingClass()
-        fig, ax1,ax2,ax3,ax4, aic_values, ll_values, acc_values = vmc.plot_model_comparison(hdf_file, num_trials_A=0, num_trials_B=0)
-        aics_list.append(aic_values)
-    
-    
-    ## sum aic over sessions
-    models = list(aics_list[0].keys())
-    tot_aic_dict = {}
-    
-    for model in models:
-        
-        aics = []
-        for aic_dict in aics_list: #umpack each sess
-            
-            aics.append(aic_dict[model])
-        
-        tot_aic_dict[model] = np.sum(aics)
-     
-        
-    ## plot
-    fig,ax = plt.subplots(layout='constrained')
-    # Sort models by aic (lower is better)
-    sorted_models = sorted(tot_aic_dict.items(), key=lambda x: x[1])
-    model_names = [key for key,val in sorted_models]
-    aic_vals = [aic for _, aic in sorted_models]
-    
-    # Create bar chart
-    bars = ax.barh(range(len(sorted_models)), aic_vals, alpha=0.7)
-    
-    ax.set_yticks(range(len(sorted_models)))
-    ax.set_yticklabels(model_names, fontsize=10)
-    ax.set_xlabel('AIC (lower is better)', fontsize=14)
-    ax.set_title('Model Comparison (AIC)', fontsize=16, fontweight='bold')
-    ax.grid(True, alpha=0.3, axis='x')
-    
-    # Highlight best model (lowest AIC)
-    best_idx = 0
-    bars[best_idx].set_edgecolor('black')
-    bars[best_idx].set_linewidth(3)
-    
-    # Add AIC values as text
-    for i, (model, aic) in enumerate(sorted_models):
-        ax.text(aic + (max(aic_vals) - min(aic_vals)) * 0.01, i, 
-                f'{aic:.1f}', 
-                va='center', fontsize=9)
-
-    return
-
-
-def units_by_ch():
-    
-    areas = ('Cd','OFC')
-    n_chs_per_area=32
-    dict_out={}
-    for area,area_code in zip(areas,['Unit C','Unit D']):
-        
-        counter=np.zeros(n_chs_per_area)
-        for s,session in enumerate(SESSIONS):
-            Spikes, Behav, LFP = get_Spikes_Behav_LFP(s,session)
-
-            incl_spikes = Spikes.fr_df.columns
-            
-            area_spikes = [sp for sp in incl_spikes if area_code in sp]
-            
-            for ch in range(n_chs_per_area):
-            
-                if ch < 10:
-                    unit_code = f'{area_code}-1-0{str(ch+1)}' #e.g. Unit D-1-09
-                elif ch > 9:
-                    unit_code = f'{area_code}-1-{str(ch+1)}' #e.g. Unit D-1-25
-                counter[ch] += len([sp for sp in area_spikes if unit_code in sp])
-                
-        
-        fig,ax=plt.subplots(layout='constrained')
-        ax.bar(np.arange(n_chs_per_area)+1,counter)
-        ax.set_title(f'{area} spike count per ch')
-        ax.set_ylabel('Num Included Spikes')
-        ax.set_xlabel('Ch num')
-        ax.set_xticks(np.arange(n_chs_per_area,step=2)+1)
-        
-        dict_out[f'unit counts per ch, {area}'] = counter
-        
-        
-    utils.save_pkl(dict_out,'UnitCountsByCh','',DATA_FOLDER)    
-    return 
-
-
-def units_totals_new():
-    
-    areas = ('Cd','OFC')
-    totals = {}
-    sortd=[]
-    incl=[]
-    for area,area_code in zip(areas,['Unit C','Unit D']):
-        
-        s_counter=0
-        i_counter=0
-        for s,session in enumerate(SESSIONS):
-            Spikes, Behav, LFP = get_Spikes_Behav_LFP(s,session)
-            
-            sorted_spikes = Spikes.unit_labels
-            incl_spikes = Spikes.fr_df.columns
-            
-            # sortd.append(len([sp for sp in sorted_spikes if area_code in sp]))
-            # incl.append(len([sp for sp in incl_spikes if area_code in sp]))
-            # val.append(len([sp for sp in value_spikes if area_code in sp]))
-            s_counter+=len([sp for sp in sorted_spikes if area_code in sp])
-            i_counter+=len([sp for sp in incl_spikes if area_code in sp])
-        
-        sortd.append(s_counter)
-        incl.append(i_counter)
-    
-    totals={'Sorted': sortd,
-            'Included': incl}
-    
-    fig,ax=plt.subplots(layout='constrained')
-    res = ax.grouped_bar(totals, tick_labels=areas, group_spacing=1)
-    for container in res.bar_containers:
-        ax.bar_label(container, padding=3)
-
-    # Add some text for labels, title, etc.
-    ax.set_ylabel('Number of units')
-    ax.set_title('Unit Totals')
-    ax.legend(loc='upper left', ncols=1)
-    ax.set_ylim(0,375)
-  
-    return
-
-def behavior_checks():
-    
-    print('BEHAVIOR CHECKS')
-    
-    all_trials=[]
-    unique_trials=[]
-    completed_trials=[]
-    pct_rewarded=[]
-    side_bias=[]
-    rights=[]
-    lefts=[]
-    for s,session in enumerate(SESSIONS):
-        
-        print(f'{session}: {s+1}/{len(SESSIONS)}')
-        #add in for subsession here
-        
-        
-        #load hdf
-        Spikes, Behav, LFP = get_Spikes_Behav_LFP(s,session)
-        be = BehaviorAnalysis.ChoiceBehavior_Whitehall([Behav.hdf_file]) #method needs hdf filenames in a list
-        
-        #get info about trials
-        all_ = len(be.ind_center_states)
-        unique = len(be.ind_wait_states)
-        completed = len(be.ind_check_reward_states)
-        hold_pen = len(be.ind_hold_penalty_states)
-        timeout = len(be.ind_timeout_penalty_states)
-        rewarded = len(be.ind_reward_states)
-        pct_rew = rewarded/completed
-        side = Behav.behavior_df['Side'] # -1 or 1
-        bias = np.mean(side)
-        right = sum(np.nonzero(side==-1)[0])
-        left = sum(np.nonzero(side==1)[0])
-        assert right + left == len(side)
-        
-        assert abs(completed + hold_pen + timeout - all_) < 2 #making sure number of total trials add up (can be off by 1 since task can end abruptly)
-        
-        all_trials.append(all_)
-        unique_trials.append(unique)
-        completed_trials.append(completed)
-        pct_rewarded.append(pct_rew)
-        side_bias.append(bias)
-        rights.append(right)
-        lefts.append(left)
-        print(f'All trials: {all_}')
-        print(f'Unique trials: {unique}')
-        print(f'Completed trials: {completed}')
-        print(f'Percent completed trials rewarded: {pct_rew}')
-        print(f'Side bias: {bias}')
-        
-        print('-'*30)
-        
-    # summarize info across sessions using histograms
-    fig,axs = plt.subplots(2,2,layout='constrained')
-    axs[0,0].hist(all_trials,color='tab:blue')
-    axs[0,0].set_title('Num Trials')
-    
-    # axs[1,0].hist(side_bias,color='tab:orange')
-    # axs[1,0].set_title('Side Bias')
-    axs[1,0].scatter(lefts,rights,color='tab:orange')
-    axs[1,0].set_xlabel('left choices')
-    axs[1,0].set_ylabel('right choices')
-    axs[1,0].set_title('Left/Right Choices')
-    
-    axs[0,1].hist(completed_trials,color='tab:green')
-    axs[0,1].set_title('Num Completed Trials')
-    
-    axs[1,1].hist(pct_rewarded,color='tab:red')
-    axs[1,1].set_title('Pct Trials Rewarded')
-    
-    
-
-    fig.suptitle('Behavior Checks - Histograms over all sessions')
-    
-    return
-
-
-def spike_inclusion_sanity():
-    
-    session = "braz20260729_03_te2539"
-    _ = ProcessSpikes(session,True)
-    
-    # for session in SESSIONS[:3]:
-    #     _=ProcessSpikes(session,True)
-    
-    return
-
-def plot_unit_psth(unit, normalize_across_trials=False, normalize_within_trials=False):
-    """Trial-averaged PSTH (mean +/- SEM) for one unit.
-
-    unit : unit label, e.g. 'Unit C-1-03 braz20260911_03_te2608_u1'
-    normalize_within_trials : z-score each trial across time bins (axis=1)
-    normalize_across_trials : z-score each time bin across trials (axis=0)
-    """
-    # Load session data from the unit label
-    session = unit.split()[-1].rsplit('_', 1)[0]
-    Spikes, Behav, LFP = get_Spikes_Behav_LFP(SESSIONS.index(session), session)
-    psths = Spikes.psth_dict[unit]
-    assert psths.shape[1] == N_TIMEBINS
-    mean_fr = Spikes.raw_fr_df[unit].mean()
-
-    # Normalize as specified (within-trial first)
-    norm_steps = []
-    if normalize_within_trials:
-        psths = sp.stats.zscore(psths, axis=1)
-        norm_steps.append('z-scored within trials')
-    if normalize_across_trials:
-        psths = sp.stats.zscore(psths, axis=0)
-        norm_steps.append('z-scored across trials')
-    norm_str = ', then '.join(norm_steps) if norm_steps else 'raw (no normalization)'
-
-    avg, sem = utils.get_avg_sem(psths, axis=0)
-
-    fig, ax = plt.subplots(layout="constrained")
-    ax.plot(T_VECTOR, avg, color='k')
-    ax.fill_between(T_VECTOR, avg - sem, avg + sem, color='k', alpha=0.2)
-
-    # Dotted line at the unit's trial-averaged FR (only meaningful on the raw-FR scale)
-    if not norm_steps:
-        ax.axhline(mean_fr, color='k', linestyle=':', label=f'mean FR = {mean_fr:.2f}')
-        ax.legend(frameon=False)
-
-    ax.set_xlabel('Time (s)')
-    ax.set_ylabel('FR (z)' if norm_steps else 'FR')
-    ax.set_title(f'{unit}\n{norm_str} (n={psths.shape[0]} trials)')
-    plt.show()
-
-    return fig
 
 
 def load_data(overwrite_spikes=False,overwrite_lfp=False,load_behav=True,load_spikes=True,load_lfp=False,verbose=False):
@@ -1375,101 +1120,9 @@ def load_data(overwrite_spikes=False,overwrite_lfp=False,load_behav=True,load_sp
     # xxx
     return sp_list,be_list,lfp_list
 
-#%% Load Data
-
-SPIKES_LIST,BEHAV_LIST,LFP_LIST = load_data(OVERWRITE_SPIKES,OVERWRITE_LFP,LOAD_BEHAV,LOAD_SPIKES,LOAD_LFP,VERBOSE)
 
 
-def get_Spikes_Behav_LFP(s: int, session: str):
-    # s is idx counter representing the number session to load
-    # session is the str name of the session to load: e.g. "braz20260728_03_te2536""
-    assert SESSIONS[s] == session
-    Spikes = SPIKES_LIST[s]
-    Behav = BEHAV_LIST[s]
-    LFP = LFP_LIST[s]
-    return Spikes, Behav, LFP
+def get_Spikes_Behav_LFP(s, session):
+    raise RuntimeError("get_Spikes_Behav_LFP is retired: pass a SessionData object and use data.get(s, session)")
 
-#### Control Analyses
-
-
-class SubsessionVsFR_Analysis:
-    
-    def __init__(self):
-    
-        fr_dicts = {} #each item in dict is a list of subsession fr for a unit
-        raw_fr_dicts = {} #each item in dict is a list of subsession fr for a unit
-        for s, session in enumerate(SESSIONS):
-            Spikes, Behav, LFP = get_Spikes_Behav_LFP(s, session)
-            
-            units = Spikes.fr_df.columns
-            for unit in units:
-            
-                fr_dicts[unit] = []
-                raw_fr_dicts[unit] = []
-                for subsession in SUBSESSIONS:
-                    trials = utils.get_trials(Behav.behavior_df,subsession)
-                    
-                    raw_fr = Spikes.raw_fr_df[unit].iloc[trials] #vector of FRs for subsession trials
-                    raw_fr_dicts[unit].append(np.mean(raw_fr))
-                    
-                    fr = Spikes.fr_df[unit].iloc[trials] #vector of FRs for subsession trials
-                    fr_dicts[unit].append(np.mean(fr))
-       
-        self.plot_paired_frs(fr_dicts,'Z-scored FR')
-        self.plot_paired_frs(raw_fr_dicts,'Raw FR')
-            
-        return
-    
-    def plot_paired_frs(self,fr_dicts,title):
-        print('\n\n')
-        print(title)
-        fig,ax=plt.subplots(layout='constrained')
-        
-        units = fr_dicts.keys()
-        
-        #paired dots
-        for unit in units:
-            ax.plot(fr_dicts[unit],'o-',alpha=0.2)
-            
-        # mean and sem
-        fr_list=[]
-        for i,subsession in enumerate(SUBSESSIONS):
-            frs_subsess = [frs[i] for frs in fr_dicts.values()] #itr thru units and get fr for current subsess
-            avg,sem = utils.get_avg_sem(frs_subsess,axis=0)
-            fr_list.append(frs_subsess)
-            
-            ax.errorbar(i,avg,yerr=sem,color='k')
-            
-            print('-'*15)
-            print(subsession)
-            print(f'Avg +/- sem FR: {avg:.4f} +/- {sem:.4f}')
-            
-        print('-'*15)
-        print('Stable vs Volatile')
-        res = sp.stats.ttest_ind(fr_list[1], fr_list[2], equal_var=True)
-        print(res)
-            
-        ax.set_xticks(np.arange(len(SUBSESSIONS)),SUBSESSIONS)
-        ax.set_ylabel('Avg FR')
-        ax.set_title(f'FR for each unit for each subsession\nn={len(units)}')
-        fig.suptitle(title)
-            
-        
-        return
-
-
-
-#%% Run
-
-# _=plot_unit_psth(unit='Unit A-1-19 braz20260728_03_te2536_u1', normalize_across_trials=False, normalize_within_trials=False)
-# _=plot_unit_psth(unit='Unit A-1-19 braz20260728_03_te2536_u1', normalize_across_trials=False, normalize_within_trials=True)
-
-# _=plot_unit_psth(unit='Unit D-1-10 braz20260728_03_te2536_u1', normalize_across_trials=False, normalize_within_trials=False)
-# _=plot_unit_psth(unit='Unit D-1-10 braz20260728_03_te2536_u1', normalize_across_trials=False, normalize_within_trials=True)
-
-# _=plot_unit_psth(unit='Unit C-1-26 braz20260803_03_te2548_u1', normalize_across_trials=False, normalize_within_trials=False)
-# _=plot_unit_psth(unit='Unit C-1-26 braz20260803_03_te2548_u1', normalize_across_trials=False, normalize_within_trials=True)
-
-# _=plot_unit_psth(unit='Unit D-1-10 braz20260803_03_te2548_u1', normalize_across_trials=False, normalize_within_trials=False)
-# _=plot_unit_psth(unit='Unit D-1-10 braz20260803_03_te2548_u1', normalize_across_trials=False, normalize_within_trials=True)
 

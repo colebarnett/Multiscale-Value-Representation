@@ -32,8 +32,8 @@ from matplotlib.colors import Normalize, TwoSlopeNorm
 import Whitehall_utils as utils
 # from file_info import get_block_info, get_area_info
 
-from Whitehall_Processing import (ProcessSpikes,ProcessBehavior,get_Spikes_Behav_LFP,
-SPIKES_LIST,BEHAV_LIST,LFP_LIST) #data is loaded here
+from Whitehall_Processing import ProcessBehavior
+
 from Whitehall_Globals import (SUBSESSIONS,SESSIONS,
 PROJ_FOLDER,BMI_FOLDER,DATA_FOLDER,NS_FOLDER,NSX_FOLDER,
 REGRESSOR_SUPERSET_DICT,ALL_REGRESSORS,FREQ_BANDS,AREAS,REW_PROBS,
@@ -65,10 +65,9 @@ class Behavior_Analysis:
     
     
     @staticmethod
-    def choice_behav():
+    def choice_behav(DATA):
         df_list = []
-        for s, session in enumerate(SESSIONS):
-            Spikes, Behav, LFP = get_Spikes_Behav_LFP(s, session)
+        for s, session, Spikes, Behav, LFP in DATA.items():
 
             #for plotting single sess results
             # Behav.plot_values(save_flag=False)
@@ -139,10 +138,9 @@ class Behavior_Analysis:
 
 
     @staticmethod
-    def value_dists(chosen_value_only=False):
+    def value_dists(DATA,chosen_value_only=False):
         df_list = []
-        for s, session in enumerate(SESSIONS):
-            Spikes, Behav, LFP = get_Spikes_Behav_LFP(s, session)
+        for s, session, Spikes, Behav, LFP in DATA.items():
 
             #for plotting single sess results
             Behavior_Analysis.plot_value_dist([Behav.behavior_df],chosen_value_only,Behav.session) #good for exemplar plots
@@ -418,12 +416,13 @@ class Behavior_Analysis:
 
 
 class BehaviorPlots:
-    def __init__(self, session: str, subsession: str):
+    def __init__(self, DATA, session: str, subsession: str):
         
         self.session=session
         self.subsession=subsession
         session_idx = SESSIONS.index(session)
-        self.behavior_df = BEHAV_LIST[session_idx].behavior_df
+        Spikes, Behav, LFP = DATA.get(session_idx, session)
+        self.behavior_df = Behav.behavior_df
         
         return
     
@@ -997,15 +996,13 @@ class BehaviorPlots:
         
         return fig    
     
-def behavior_checks_2():
+def behavior_checks_2(DATA):
     
     behavior_df_list=[]
-    for s,session in enumerate(SESSIONS):
+    for s, session, Spikes, Behav, LFP in DATA.items():
         
         start = time.time()
         print(session)
-        
-        Spikes, Behav, LFP = get_Spikes_Behav_LFP(s,session)
         
         
         #get Rxn time
@@ -1128,12 +1125,12 @@ def plot_choice_vs_rewprob_vol_exemplar():
 
     return
 
-def plot_behavior_new(session_to_plot=''):  
+def plot_behavior_new(DATA,session_to_plot=''):  
     '''
     session_to_plot parameter is optional to plot only a specific session
     comment/uncomment plotting methods below to choose what to plot
     '''
-    for s,session in enumerate(SESSIONS):
+    for s, session, Spikes, Behav, LFP in DATA.items():
         
         #choose which session to do (optional)
         if session_to_plot:
@@ -1142,7 +1139,6 @@ def plot_behavior_new(session_to_plot=''):
             cond = True
             
         if cond:    
-            Spikes, Behav, LFP = get_Spikes_Behav_LFP(s,session)
             # Behav.check_all_behavior()
             # Behav.plot_choices_and_rewards(save_flag=False)
             # Behav.plot_values(save_flag=False)
@@ -1154,43 +1150,3 @@ def plot_behavior_new(session_to_plot=''):
             Behav.plot_choices_vs_rewprob(num_targs=1,num_trials_to_plot=300,save_flag=False)
             
     return 
-
-
-
-#%% Run
-
-
-## Test LR Grid
-# session, subsession, trials = "braz20260911_03_te2608", 'all trials', (1000,1200)
-# # session, subsession, trials = "braz20260909_03_te2602", 'all trials', (0,100)
-
-# bp=BehaviorPlots(session,subsession)
-
-# _=bp.plot_values_lr_grid(num_targs=2, trials_to_plot=trials,
-#                 dual_color_by='pos', dual_other_alpha=0.5,
-#                 cmap='viridis', save_flag=False)
-
-
-
-## Test imposing LRs and recalculating value
-# session, subsession, trials = SESSIONS[0], 'all trials', (1000,1200)
-
-# BEHAV_LIST[0].get_behavior()
-# bp=BehaviorPlots(session,subsession)
-# _=bp.plot_values_vs_rewprob(num_targs=2,trials_to_plot=trials,save_flag=False)
-
-# BEHAV_LIST[0].get_behavior(True,[0.1,0.1],'DualBaselineSide')
-# bp=BehaviorPlots(session,subsession)
-# _=bp.plot_values_vs_rewprob(num_targs=2,trials_to_plot=trials,save_flag=False)
-
-# BEHAV_LIST[0].get_behavior(True,[0.7,0.7],'DualBaselineSide')
-# bp=BehaviorPlots(session,subsession)
-# _=bp.plot_values_vs_rewprob(num_targs=2,trials_to_plot=trials,save_flag=False)
-
-# BEHAV_LIST[0].get_behavior(True,[0.7,0.1],'DualBaselineSide')
-# bp=BehaviorPlots(session,subsession)
-# _=bp.plot_values_vs_rewprob(num_targs=2,trials_to_plot=trials,save_flag=False)
-
-# BEHAV_LIST[0].get_behavior(True,[0.1,0.7],'DualBaselineSide')
-# bp=BehaviorPlots(session,subsession)
-# _=bp.plot_values_vs_rewprob(num_targs=2,trials_to_plot=trials,save_flag=False)

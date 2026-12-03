@@ -16,7 +16,8 @@ import warnings
 import time
 #import neurodsp
 
-BMI_FOLDER = r"C:\Users\crb4972\bmi_python" # on Yi's desktop
+# BMI_FOLDER = r"C:\Users\crb4972\bmi_python" # on Yi's desktop
+BMI_FOLDER = r"C:\Users\coleb\Desktop\Santacruz Lab\bmi_python" # on Cole's laptop
 NS_FOLDER = ospath.join(BMI_FOLDER,'riglib','ripple','pyns','pyns')
 
 #os.chdir(r"C:\Users\crb4972\bmi_python") # on Yi's desktop
@@ -24,7 +25,7 @@ NS_FOLDER = ospath.join(BMI_FOLDER,'riglib','ripple','pyns','pyns')
 #os.chdir(r"/Users/zhaoyi/Dropbox/Samantha lab/BMI_Airport") # on mac
 
 sys.path.insert(1,BMI_FOLDER)
-sys.path.insert(21,NS_FOLDER)
+sys.path.insert(2,NS_FOLDER)
 
 from riglib.ripple.pyns.pyns.nsexceptions import NeuroshareError, NSReturnTypes
 import riglib.ripple.pyns.pyns.nsparser
@@ -153,7 +154,7 @@ class nsyncHDF:
 
         return
 #%%
-os.chdir(r'C:\Users\crb4972\Desktop\whitehall')
+# os.chdir(r'C:\Users\crb4972\Desktop\whitehall') # Yi's desktop
 #os.chdir(r'D:\brazos') # files that are downloaded
 #os.chdir(r"D:\dropbox\Dropbox\Samantha lab\baseline") # on 
 #os.chdir(r"Z:\storage\rawdata\ripple")
@@ -173,12 +174,13 @@ os.chdir(r'C:\Users\crb4972\Desktop\whitehall')
 #	sync.make_syncHDF_file()
 
 
-filepath = "S:\\storage\\ripple\\"
+filepath = "T:\\storage\\ripple\\"
 files = [
-"airp20260708_05_te2496",
-"airp20260630_04_te2468",
-"airp20260625_05_te2453",
-"airp20260624_06_te2448"
+            "braz20260918_03_te2619",
+            "braz20260924_03_te2622",
+            "braz20260925_03_te2625",
+            "braz20261001_03_te2628",
+            "braz20261007_03_te2636",
 ]
 filesuffix = '.ns5'
 

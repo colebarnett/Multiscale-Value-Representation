@@ -94,27 +94,27 @@ DATA = SessionData(SESSIONS, SPIKES_LIST, BEHAV_LIST, LFP_LIST)
 
 # %%% Test LR Grid
 # session, subsession, trials = "braz20260911_03_te2608", 'all trials', (1000,1200)
-session, subsession, trials = "braz20260728_03_te2536", 'all trials', (1000,1200)
+# session, subsession, trials = "braz20260728_03_te2536", 'all trials', (1000,1200)
 # session, subsession, trials = "braz20260909_03_te2602", 'all trials', (0,100)
 
-bp=BehaviorPlots(DATA,session,subsession)
+# bp=BehaviorPlots(DATA,session,subsession)
 
-_=bp.plot_values_lr_grid(num_targs=2, trials_to_plot=trials,
-                dual_color_by='pos', dual_other_alpha=0.5,
-                cmap='viridis', save_flag=False)
+# _=bp.plot_values_lr_grid(num_targs=2, trials_to_plot=trials,
+#                 dual_color_by='pos', dual_other_alpha=0.5,
+  #               cmap='viridis', save_flag=False)
 
 
 
 #%%% Test imposing LRs and recalculating value
-session, subsession, trials = SESSIONS[0], 'all trials', (1000,1200)
+# session, subsession, trials = SESSIONS[0], 'all trials', (1000,1200)
 
 # BEHAV_LIST[0].get_behavior()
 # bp=BehaviorPlots(DATA,session,subsession)
 # _=bp.plot_values_vs_rewprob(num_targs=2,trials_to_plot=trials,save_flag=False)
 
-BEHAV_LIST[0].get_behavior(True,[0.1,0.1],'DualBaselineSide')
-bp=BehaviorPlots(DATA,session,subsession)
-_=bp.plot_values_vs_rewprob(num_targs=2,trials_to_plot=trials,save_flag=False)
+# BEHAV_LIST[0].get_behavior(True,[0.1,0.1],'DualBaselineSide')
+# bp=BehaviorPlots(DATA,session,subsession)
+# _=bp.plot_values_vs_rewprob(num_targs=2,trials_to_plot=trials,save_flag=False)
 
 # BEHAV_LIST[0].get_behavior(True,[0.7,0.7],'DualBaselineSide')
 # bp=BehaviorPlots(DATA,session,subsession)
@@ -144,14 +144,14 @@ _=bp.plot_values_vs_rewprob(num_targs=2,trials_to_plot=trials,save_flag=False)
 #                             n_consec=3,     
 #                             file_save_name=file_name)
 
-# file_name = 'LearningRates_baslineside_evenntrials_nonorm_alpha005_nconsec3'
-# _ = Process_LearningRates(DATA, value_model='BaselineSide',
-#                             do_even_num_trials=True,
-#                             normalize_within_trials=False,
-#                             normalize_across_trials=False,
-#                             encoding_alpha_thresh=0.005,
-#                             n_consec=3,     
-#                             file_save_name=file_name)
+file_name = 'LearningRates_baslineside_evenntrials_nonorm_alpha005_nconsec3'
+_ = Process_LearningRates(DATA, value_model='BaselineSide',
+                            do_even_num_trials=True,
+                            normalize_within_trials=False,
+                            normalize_across_trials=False,
+                            encoding_alpha_thresh=0.005,
+                            n_consec=3,     
+                            file_save_name=file_name)
 
 # file_name = 'LearningRates_dualbaslineside_evenntrials_bothnorm_alpha005_nconsec3'
 # _ = Process_LearningRates(DATA, value_model='DualBaselineSide',
@@ -168,8 +168,8 @@ _=bp.plot_values_vs_rewprob(num_targs=2,trials_to_plot=trials,save_flag=False)
 # file_name = 'LearningRates_dualbaslineside_evenntrials_acrosstrnorm_alpha005_nconsec3'
 # _ = LearningRate_Analysis(file_name,do_stable_first_only=False,do_volatile_first_only=False)
 
-file_name = 'LearningRates_baslineside_evenntrials_acrosstrnorm_alpha005_nconsec3'
-_ = LearningRate_Analysis(file_name,do_stable_first_only=False,do_volatile_first_only=False)
+# file_name = 'LearningRates_baslineside_evenntrials_acrosstrnorm_alpha005_nconsec3'
+# _ = LearningRate_Analysis(file_name,do_stable_first_only=False,do_volatile_first_only=False)
 
 # file_name = 'LearningRates_dualbaslineside_evenntrials_bothnorm_alpha005_nconsec3'
 # _ = LearningRate_Analysis(file_name,do_stable_first_only=False,do_volatile_first_only=False)
@@ -182,7 +182,7 @@ files = ['LearningRates_dualbaslineside_evenntrials_acrosstrnorm_alpha005_nconse
 names = ['Dual',
          'Single']
 
-LearningRate_Analysis.compare_rsqr(files,names)
+# LearningRate_Analysis.compare_rsqr(files,names)
 
 #%%% Rainbow Plots of specific units
 # unit, regressor, learning_rates, value_model = "Unit D-1-10 braz20260728_03_te2536_u1", 'Q2', [0.05,0.6], 'DualBaselineSide'
@@ -192,15 +192,15 @@ LearningRate_Analysis.compare_rsqr(files,names)
 # unit, regressor, learning_rates, value_model = "Unit A-1-19 braz20260728_03_te2536_u1", 'Qchosen', [], 'DualBaselineSide'
 # unit, regressor, learning_rates, value_model = "Unit C-1-19 braz20260729_03_te2539_u1", 'Q2', [0.01], 'BaselineSide'
 # unit, regressor, learning_rates, value_model = "Unit D-1-03 braz20260729_03_te2539_u1", 'Q1', [0.023], 'BaselineSide'
-unit, regressor, learning_rates, value_model = "Unit D-1-10 braz20260729_03_te2539_u1", 'Qchosen', [0.9], 'BaselineSide'
+# unit, regressor, learning_rates, value_model = "Unit D-1-10 braz20260729_03_te2539_u1", 'Qchosen', [0.9], 'BaselineSide'
 
 
 
-fig,is_sig,sig_bins = \
-    LearningRate_Analysis.rainbow_temporal_encoding_plots(DATA,
-            unit, regressor, learning_rates, value_model,
-            alpha=0.005, n_consec=3, n_value_bins=8, 
-            normalize_across_trials=False, normalize_within_trials=False)
+# fig,is_sig,sig_bins = \
+#     LearningRate_Analysis.rainbow_temporal_encoding_plots(DATA,
+#             unit, regressor, learning_rates, value_model,
+#             alpha=0.005, n_consec=3, n_value_bins=8, 
+#             normalize_across_trials=False, normalize_within_trials=False)
     
     # need to debug. why arent betas changing when I change from default lrs to specific lrs?
     # also need to do if normacross and normwithin vs normacross not within and normwihtin not across
@@ -208,7 +208,7 @@ fig,is_sig,sig_bins = \
 #%% Processing
 
 #%%% PSTH
-_=plot_unit_psth(DATA, unit="Unit D-1-03 braz20260729_03_te2539_u1", normalize_across_trials=False, normalize_within_trials=False)
+# _=plot_unit_psth(DATA, unit="Unit D-1-03 braz20260729_03_te2539_u1", normalize_across_trials=False, normalize_within_trials=False)
 
 # _=plot_unit_psth(DATA, unit='Unit A-1-19 braz20260728_03_te2536_u1', normalize_across_trials=False, normalize_within_trials=False)
 # _=plot_unit_psth(DATA, unit='Unit A-1-19 braz20260728_03_te2536_u1', normalize_across_trials=False, normalize_within_trials=True)

@@ -9,49 +9,68 @@ import os
 import numpy as np
 #### Define Global Constants
 
-OVERWRITE_SPIKES=False
+OVERWRITE_SPIKES=True
 OVERWRITE_LFP=False
 LOAD_BEHAV=True
 LOAD_SPIKES=True
 LOAD_LFP=False
 VERBOSE=False
 
+
+# VALUE_MODEL = 'DualBaseline'
+# VALUE_MODEL = 'DualBaselineSide'
+VALUE_MODEL = 'BaselineSide'
+
+ALIGNMENT = 'Targets On' 
+# Options are 'Targets On', 'Choice Made', and 'Reward' 
+# These correspond to targets appearing, choice being made, and reward info disbursement, respectively
+
+HOLD_DURATION = 0.6 # how long the actual center_hold time is [s]
+ENCODING_WINDOW = (0.0,1.0) #window over which neuron encoding is determined [s]
+
+T_BEFORE = 0 #how far to look before alignment point [s]
+T_AFTER = 1.2 #how far to look after alignment point [s]
+T_BOXCAR_SIZE = 0.150 #size of timebins in which spikes are counted [s]
+T_STEP = 0.025 #how much to step the timebin along [s]
+T_VECTOR = np.round(np.arange(-T_BEFORE, T_AFTER-T_STEP, T_STEP),decimals=2)
+N_TIMEBINS = len(T_VECTOR)
+
 SUBSESSIONS = ['all trials','stable block','volatile block']
 
 SESSIONS = [
             "braz20260728_03_te2536",
             "braz20260729_03_te2539",
-            # "braz20260730_03_te2542",
-            # "braz20260731_03_te2545",
-            # "braz20260803_03_te2548",
-            # "braz20260804_03_te2551",
-            # "braz20260805_03_te2554",
-            # "braz20260806_03_te2557",
-            # # "braz20260810_03_te2560",
-            # # "braz20260811_03_te2563", #too few trials (1044), excluded
-            # # "braz20260812_03_te2566", #too few trials (939), excluded
-            # # "braz20260813_03_te2569", 
-            # # "braz20260814_03_te2572", 
-            # # "braz20260817_03_te2575", 
-            # # "braz20260818_03_te2578", 
-            # # "braz20260821_03_te2581", 
-            # "braz20260824_03_te2584", 
-            # "braz20260827_03_te2587",
-            # # "braz20260828_03_te2590", #too few trials (1039), excluded
-            # "braz20260901_03_te2593",
-            # "braz20260902_03_te2596",
-            # "braz20260908_03_te2599",
-            # "braz20260909_03_te2602",
-            # "braz20260910_03_te2605",
-            # "braz20260911_03_te2608",
-            # "braz20260915_05_te2613",
-            # "braz20260916_03_te2616",
-            # "braz20260918_03_te2619",
-            # "braz20260924_03_te2622",
-            # "braz20260925_03_te2625",
-            # "braz20261001_03_te2628",
+            "braz20260730_03_te2542",
+            "braz20260731_03_te2545",
+            "braz20260803_03_te2548",
+            "braz20260804_03_te2551",
+            "braz20260805_03_te2554",
+            "braz20260806_03_te2557",
+            "braz20260810_03_te2560",
+            # "braz20260811_03_te2563", #too few trials (1044), excluded
+            # "braz20260812_03_te2566", #too few trials (939), excluded
+            "braz20260813_03_te2569", 
+            "braz20260814_03_te2572", 
+            "braz20260817_03_te2575", 
+            "braz20260818_03_te2578", 
+            "braz20260821_03_te2581", 
+            "braz20260824_03_te2584", 
+            "braz20260827_03_te2587",
+            # "braz20260828_03_te2590", #too few trials (1039), excluded
+            "braz20260901_03_te2593",
+            "braz20260902_03_te2596",
+            "braz20260908_03_te2599",
+            "braz20260909_03_te2602",
+            "braz20260910_03_te2605",
+            "braz20260911_03_te2608",
+            "braz20260915_05_te2613",
+            "braz20260916_03_te2616",
+            "braz20260918_03_te2619",
+            "braz20260924_03_te2622",
+            "braz20260925_03_te2625",
+            "braz20261001_03_te2628",
             # "braz20261002_05_te2633", #too few trials (747), excluded
-            # "braz20261007_03_te2636",
+            "braz20261007_03_te2636",
             # "braz20261008_03_te2639", #too few trials (845), excluded
             # "braz20261009_03_te2642", #too few trials (1041), excluded
             ]
@@ -159,25 +178,6 @@ AREAS = ['Cd','OFC']
 
 REW_PROBS = [0., 0.2, 0.4, 0.6, 0.8, 1.]
 
-# VALUE_MODEL = 'DualBaseline'
-# VALUE_MODEL = 'DualBaselineSide'
-VALUE_MODEL = 'BaselineSide'
-
-ALIGNMENT = 'Targets On' 
-# Options are 'Targets On', 'Choice Made', and 'Reward' 
-# These correspond to targets appearing, choice being made, and reward info disbursement, respectively
-
-HOLD_DURATION = 0.6 # how long the actual center_hold time is [s]
-ENCODING_WINDOW = (0.0,0.6) #window over which neuron encoding is determined [s]
-
-T_BEFORE = 0 #how far to look before alignment point [s]
-T_AFTER = 1.2 #how far to look after alignment point [s]
-T_BOXCAR_SIZE = 0.150 #size of timebins in which spikes are counted [s]
-T_STEP = 0.025 #how much to step the timebin along [s]
-T_VECTOR = np.round(np.arange(-T_BEFORE, T_AFTER-T_STEP, T_STEP),decimals=2)
-N_TIMEBINS = len(T_VECTOR)
-
-
 if 'Dual' in VALUE_MODEL:
     LEARNING_RATES = np.linspace(start=0.05,stop=0.95,num=19) #used for dual learning rates
 else:
@@ -200,14 +200,14 @@ HATCHSTYLES = ['','/', '|', '-', '+', 'x', 'o', 'O', '.', '*']
 
 #### Define Paths
 ##Yi's desktop
-# BMI_FOLDER = r"C:\Users\crb4972\bmi_python"
-# PROJ_FOLDER = r"C:\Users\crb4972\Desktop\whitehall\whitehall\Multiscale-Value-Representation"
-# DATA_FOLDER = r"E:\Whitehall\data"
+BMI_FOLDER = r"C:\Users\crb4972\bmi_python"
+PROJ_FOLDER = r"C:\Users\crb4972\Desktop\whitehall\whitehall\Multiscale-Value-Representation"
+DATA_FOLDER = r"E:\Whitehall\data"
 
 ##Cole laptop
-PROJ_FOLDER = r"C:\Users\coleb\Desktop\Santacruz Lab\Whitehall\Analysis"
-BMI_FOLDER = r"C:\Users\coleb\Desktop\Santacruz Lab\bmi_python"
-DATA_FOLDER = os.path.join(PROJ_FOLDER, 'data')
+# PROJ_FOLDER = r"C:\Users\coleb\Desktop\Santacruz Lab\Whitehall\Analysis"
+# BMI_FOLDER = r"C:\Users\coleb\Desktop\Santacruz Lab\bmi_python"
+# DATA_FOLDER = os.path.join(PROJ_FOLDER, 'data')
 
 NS_FOLDER = os.path.join(BMI_FOLDER, 'riglib', 'ripple', 'pyns', 'pyns') #Neuroshare python
 NSX_FOLDER = os.path.join(BMI_FOLDER, 'riglib', 'blackrock')

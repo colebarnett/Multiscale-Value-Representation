@@ -52,7 +52,7 @@ import DecisionMakingBehavior_Whitehall as BehaviorAnalysis
 os.chdir(PROJ_FOLDER)
 
 
-#%% Main
+#### Main
         
 
     
@@ -416,13 +416,29 @@ class Behavior_Analysis:
 
 
 class BehaviorPlots:
-    def __init__(self, DATA, session: str, subsession: str):
+    
+    # Default color for each plotted column. Override per call with `colors=`.
+    DEFAULT_COLORS = {
+        'Q1': 'red', 'Q2': 'green',
+        'Rew_prob_1': 'red', 'Rew_prob_2': 'green',
+        'Choice1': 'red', 'Choice2': 'green',
+        'fr': 'black',
+    }
+
+    LAYERS = ('values', 'rewprob', 'choices', 'rewards', 'blocks', 'fr')
+    _LAYER_NAMES = {'values': 'Modeled Values', 'rewprob': 'Reward Probability',
+                    'choices': 'Choices', 'rewards': 'Rewards', 'fr': 'FR'}
+    
+    def __init__(self, DATA, session: str, subsession: str, learning_rates = None, value_model='BaselineSide'):
         
         self.session=session
         self.subsession=subsession
         session_idx = SESSIONS.index(session)
-        Spikes, Behav, LFP = DATA.get(session_idx, session)
-        self.behavior_df = Behav.behavior_df
+        self.Spikes, self.Behav, self.LFP = DATA.get(session_idx, session)
+        self.Behav.get_behavior(Q_learning=True,learning_rates=learning_rates,value_model=value_model)
+        self.behavior_df = self.Behav.behavior_df
+        self.value_model = value_model
+        
         
         return
     
@@ -446,243 +462,206 @@ class BehaviorPlots:
         return
      
   
-    
-    
-    def plot_values_vs_choices_vs_rewprob(self,num_targs=1,trials_to_plot=[0,60],save_flag=False):
-        start=trials_to_plot[0]
-        end=trials_to_plot[1]
-        
-        fig,ax=plt.subplots(layout='constrained')
-        
-        #actual rew prob
-        ax.plot(self.behavior_df['Rew_prob_1'].iloc[start:end],color='k',linestyle='--',label='Reward Probability 1')
-        if num_targs==2:
-            ax.plot(self.behavior_df['Rew_prob_2'].iloc[start:end],color='gray',linestyle='--',label='Reward Probability 2')
-        
-        #smoothed choice prob
-        window_length=10
-        P_LV = BehaviorAnalysis.trial_sliding_avg(self.behavior_df['Choice1'],window_length)
-        P_HV = BehaviorAnalysis.trial_sliding_avg(1 - self.behavior_df['Choice1'],window_length)
-        ax.plot(np.arange(start,end),P_LV[start:end],color='red',label='Choice 1')
-        if num_targs==2:
-            ax.plot(np.arange(start,end),P_HV[start:end],color='green',label='Choice 2')
-            
-        #Q-learning values
-        ax.plot(self.behavior_df['Q1'].iloc[start:end],color='orange',label='Q1')
-        if num_targs==2:
-            ax.plot(self.behavior_df['Q2'].iloc[start:end],color='turquoise',label='Q2')
-            
-        #plot labels
-        ax.set_title('Modeled Values vs Actual Choices vs Actual Rew Prob')
-        ax.legend()
-        ax.set_xlabel('Trials')
-        
-        fig.suptitle(f'{self.session}\n{VALUE_MODEL}')
-        
-        if save_flag:
-            utils.save_svg(fig,self.session,'ValueVsChoicesVsRewProb',PROJ_FOLDER)
-        
-        return fig
-    
-    
-    def plot_choices_vs_rewprob(self,num_targs=1,trials_to_plot=[0,200],save_flag=False):
-        start=trials_to_plot[0]
-        end=trials_to_plot[1]
-        fig,ax=plt.subplots(layout='constrained')
-        
-        #actual rew prob
-        ax.plot(self.behavior_df['Rew_prob_1'].iloc[start:end],color='k',linestyle='--',label='Reward Probability 1')
-        if num_targs==2:
-            ax.plot(self.behavior_df['Rew_prob_2'].iloc[start:end],color='gray',linestyle='--',label='Reward Probability 2')
-        
-        #smoothed choice prob
-        window_length=10
-        P_LV = BehaviorAnalysis.trial_sliding_avg(self.behavior_df['Choice1'],window_length)
-        P_HV = BehaviorAnalysis.trial_sliding_avg(1 - self.behavior_df['Choice1'],window_length)
-        ax.plot(np.arange(start,end),P_LV[start:end],color='red',label='Choice 1')
-        if num_targs==2:
-            ax.plot(np.arange(start,end),P_HV[start:end],color='green',label='Choice 2')
-            
-        #shade every other block
-        edges = np.nonzero(np.diff(self.behavior_df['Rew_prob_1'].iloc[start:end]))[0]
-        y=[-0.05,1.05]
-        for edge_num in range(0,len(edges),2):
-            ax.fill_betweenx(y,edges[edge_num],edges[edge_num+1],color='k',alpha=0.15)
-            
-        #plot labels
-        ax.set_title('Actual Choices vs Actual Rew Prob')
-        ax.legend()
-        ax.set_xlabel('Trials')
-        
-        fig.suptitle(f'{self.session}\n{VALUE_MODEL}')
-        
-        if save_flag:
-            utils.save_svg(fig,self.session,'ChoicesVsRewProb',PROJ_FOLDER)
-        
-        return fig
-    
-    def plot_choices(self,num_targs=1,trials_to_plot=[0,200],save_flag=False):
-        start=trials_to_plot[0]
-        end=trials_to_plot[1]
-        fig,ax=plt.subplots(layout='constrained')
-        
-        #smoothed choice prob
-        window_length=10
-        P_LV = BehaviorAnalysis.trial_sliding_avg(self.behavior_df['Choice1'],window_length)
-        P_HV = BehaviorAnalysis.trial_sliding_avg(1 - self.behavior_df['Choice1'],window_length)
-        ax.plot(np.arange(start,end),P_LV[start:end],color='red',label='Choice 1')
-        if num_targs==2:
-            ax.plot(np.arange(start,end),P_HV[start:end],color='green',label='Choice 2')
-        
-        #shade every other block
-        edges = np.nonzero(np.diff(self.behavior_df['Rew_prob_1'].iloc[start:end]))[0]
-        y=[-0.05,1.05]
-        for edge_num in range(0,len(edges),2):
-            ax.fill_betweenx(y,edges[edge_num],edges[edge_num+1],color='k',alpha=0.15)
-            
-        #plot labels
-        ax.set_title('Actual Choices')
-        ax.legend()
-        ax.set_xlabel('Trials')
-        ax.set_ylim(y)
-        
-        fig.suptitle(f'{self.session}\n{VALUE_MODEL}')
-        
-        if save_flag:
-            utils.save_svg(fig,self.session,'Choices',PROJ_FOLDER)
-        
-        return fig    
-    
-    
+    # =====================================================================
+    # Master plotting function
+    # =====================================================================
 
-    def plot_rewprob(self,num_targs=1,trials_to_plot=[0,200],save_flag=False):
-        start=trials_to_plot[0]
-        end=trials_to_plot[1]
-        fig,ax=plt.subplots(layout='constrained')
-        
-        #actual rew prob
-        ax.plot(self.behavior_df['Rew_prob_1'].iloc[start:end],color='k',linestyle='--',label='Reward Probability 1')
-        if num_targs==2:
-            ax.plot(self.behavior_df['Rew_prob_2'].iloc[start:end],color='gray',linestyle='--',label='Reward Probability 2')
+    def plot_behavior(self, layers=('values', 'rewprob'), num_targs=2, trials_to_plot=(0, 200),
+                      value_cols=None, rewprob_targets=None, choice_targets=None, colors=None,
+                      choice_window=10, unit=None, smooth_window=None,
+                      title=None, ylabel=None, ylabel_color=None, ylim=(-0.05, 1.05),
+                      save_name=None, save_flag=False):
+        """
+        Build a behavior figure from composable layers.
 
-            
-        #plot labels
-        ax.set_title('Actual Choices vs Actual Rew Prob')
-        ax.legend()
-        ax.set_xlabel('Trials')
-        
-        fig.suptitle(f'{self.session}\n{VALUE_MODEL}')
-        
-        if save_flag:
-            utils.save_svg(fig,self.session,'RewProb',PROJ_FOLDER)
-        
-        return fig
+        layers : iterable of str, any of
+            'values'  - Q-learning values (value_cols)
+            'rewprob' - true reward probabilities, dashed
+            'choices' - choice probability, sliding average over choice_window trials
+            'rewards' - markers on the Q curves: ^ rewarded, s unrewarded choices
+            'blocks'  - shade every other reward-probability block
+            'fr'      - firing rate of `unit` on a twin y-axis
+            Lines enter the legend in the order given ('fr' always on top axis).
+        num_targs : 1 or 2
+        value_cols : list of str or None
+            Value columns to plot. Default Q1..Q{num_targs}.
+        rewprob_targets, choice_targets : list of int or None
+            Which Rew_prob_N / Choice N lines to plot. If None, they follow
+            value_cols: Q1 -> 1, Q2 -> 2, any other column (e.g. Qchosen) adds
+            nothing. With value_cols also None, both default to 1..num_targs.
+            Pass a list explicitly to override.
+        colors : dict or None
+            Overrides for DEFAULT_COLORS, keyed by column name (or 'fr').
+        ylabel : str or None
+            Default 'Value' when 'values' is a layer.
+        ylim : tuple or None
+            Primary-axis limits. None to autoscale.
+        save_name : str or None
+            File name for utils.save_svg. Default built from the layers.
 
-    
-    def plot_values_vs_choices(self,num_targs=1,trials_to_plot=[0,200],save_flag=False):
-        start=trials_to_plot[0]
-        end=trials_to_plot[1]
-        fig,ax=plt.subplots(layout='constrained')
-        
-        #smoothed choice prob
-        window_length=10
-        P_LV = BehaviorAnalysis.trial_sliding_avg(self.behavior_df['Choice1'],window_length)
-        P_HV = BehaviorAnalysis.trial_sliding_avg(1 - self.behavior_df['Choice1'],window_length)
-        ax.plot(np.arange(start,end),P_LV[start:end],color='red',label='Choice 1')
-        if num_targs==2:
-            ax.plot(np.arange(start,end),P_HV[start:end],color='green',label='Choice 2')
-            
-        #Q-learning values
-        ax.plot(self.behavior_df['Q1'].iloc[start:end],color='orange',label='Q1')
-        if num_targs==2:
-            ax.plot(self.behavior_df['Q2'].iloc[start:end],color='turquoise',label='Q2')
-            
-        #plot labels
-        ax.set_title('Modeled Values vs Actual Choices')
-        ax.legend()
-        ax.set_xlabel('Trials')
-        
-        fig.suptitle(f'{self.session}\n{VALUE_MODEL}')
-        
-        if save_flag:
-            utils.save_svg(fig,self.session,'ValueVsChoices',PROJ_FOLDER)
-        
-        return fig
-    
-    
-    def plot_values_vs_rewards(self,num_targs=2,trials_to_plot=[0,200],save_flag=False):
-        start=trials_to_plot[0]
-        end=trials_to_plot[1]
-        fig,ax=plt.subplots(layout='constrained')
-            
-        #Q-learning values
-        ax.plot(self.behavior_df['Q1'].iloc[start:end],color='orange',label='Q1')
-        if num_targs==2:
-            ax.plot(self.behavior_df['Q2'].iloc[start:end],color='turquoise',label='Q2')
-            
-        #Rewards
-        for trial in np.arange(start,end):
-            if self.behavior_df['Choice1'].iloc[trial] == 1:
-                if self.behavior_df['Reward'].iloc[trial] == 1:
-                    ax.plot(trial,self.behavior_df['Q1'].iloc[trial],color='orange',marker='^') #rewarded choice1s
-                else:
-                    ax.plot(trial,self.behavior_df['Q1'].iloc[trial],color='orange',marker='s') #unrewarded choice1s
-            
-            if num_targs==2:
-                if self.behavior_df['Choice2'].iloc[trial] == 1:
-                    if self.behavior_df['Reward'].iloc[trial] == 1:
-                        ax.plot(trial,self.behavior_df['Q2'].iloc[trial],color='turquoise',marker='^') #rewarded choice2s
-                    else:
-                        ax.plot(trial,self.behavior_df['Q2'].iloc[trial],color='turquoise',marker='s') #unrewarded choice2s
-        
-            
-        #plot labels
-        ax.set_title('Modeled Values vs Rewards')
-        triangles = mlines.Line2D([], [], color='k', marker='^',label='Rewarded')
-        squares = mlines.Line2D([], [], color='k', marker='s',label='Unrewarded')
+        Returns fig, ax, ax2 (ax2 is None unless 'fr' is in layers).
+        """
+        unknown = set(layers) - set(self.LAYERS)
+        if unknown:
+            raise ValueError(f'Unknown layers {unknown}; choose from {self.LAYERS}')
+        if 'fr' in layers and unit is None:
+            raise ValueError("The 'fr' layer needs a unit")
+
+        if value_cols is None:
+            targets = list(range(1, num_targs + 1))
+            value_cols = [f'Q{t}' for t in targets]
+        else:
+            # match targets to the value columns: Q1 -> 1, Q2 -> 2, others -> none
+            targets = [{'Q1': 1, 'Q2': 2}[col] for col in value_cols if col in ('Q1', 'Q2')]
+        if rewprob_targets is None:
+            rewprob_targets = targets
+        if choice_targets is None:
+            choice_targets = targets
+        c = {**self.DEFAULT_COLORS, **(colors or {})}
+
+        start, stop, x = self._trial_range(trials_to_plot)
+        fig, ax = plt.subplots(layout='constrained')
+        ax2 = None
+        extra_handles = []
+
+        for layer in layers:
+            if layer == 'values':
+                self._add_values(ax, x, start, stop, value_cols, c)
+            elif layer == 'rewprob':
+                self._add_rewprob(ax, x, start, stop, rewprob_targets, c)
+            elif layer == 'choices':
+                self._add_choices(ax, x, start, stop, choice_targets, c, choice_window)
+            elif layer == 'rewards':
+                extra_handles += self._add_reward_markers(ax, x, start, stop, targets, c)
+            elif layer == 'blocks':
+                rew_prob = self.behavior_df['Rew_prob_1'].iloc[start:stop].to_numpy()
+                self._shade_blocks(ax, rew_prob, start, stop)
+            elif layer == 'fr':
+                ax2 = self._add_fr(ax, x, start, stop, unit, smooth_window, c['fr'])
+
+        if title is None:
+            title = ' vs '.join(self._LAYER_NAMES[l] for l in layers if l in self._LAYER_NAMES)
+            if unit is not None:
+                title += f'\n{unit}'
+        if ylabel is None and 'values' in layers:
+            ylabel = 'Value'
+        if save_name is None:
+            save_name = 'Behavior_' + '_'.join(layers) + (f'_Unit{unit}' if unit is not None else '')
+
+        self._finish(fig, ax, title, ylabel=ylabel, ylabel_color=ylabel_color, ylim=ylim,
+                     ax2=ax2, extra_handles=extra_handles,
+                     save_name=save_name, save_flag=save_flag)
+        return fig, ax, ax2
+
+
+    # =====================================================================
+    # Boilerplate building blocks
+    # =====================================================================
+
+    def _trial_range(self, trials_to_plot):
+        """Clip the trial window to the session and return (start, stop, x)."""
+        start, end = trials_to_plot
+        stop = min(end, len(self.behavior_df))
+        return start, stop, np.arange(start, stop)
+
+    def _add_values(self, ax, x, start, stop, cols, c):
+        for col in cols:
+            ax.plot(x, self.behavior_df[col].iloc[start:stop].to_numpy(),
+                    color=c.get(col), label=col)
+
+    def _add_rewprob(self, ax, x, start, stop, targets, c):
+        for t in targets:
+            col = f'Rew_prob_{t}'
+            ax.plot(x, self.behavior_df[col].iloc[start:stop].to_numpy(),
+                    color=c[col], linestyle='--', label=f'Reward Probability {t}')
+
+    def _add_choices(self, ax, x, start, stop, targets, c, window):
+        choice1 = self.behavior_df['Choice1']
+        for t in targets:
+            series = choice1 if t == 1 else 1 - choice1
+            smoothed = np.asarray(BehaviorAnalysis.trial_sliding_avg(series, window))
+            ax.plot(x, smoothed[start:stop], color=c[f'Choice{t}'], label=f'Choice {t}')
+
+    def _add_reward_markers(self, ax, x, start, stop, targets, c):
+        """Mark each chosen target's Q value: ^ rewarded, s unrewarded.
+        Returns legend proxy handles."""
+        df = self.behavior_df.iloc[start:stop]
+        rewarded = (df['Reward'] == 1).to_numpy()
+        for t in targets:
+            q = df[f'Q{t}'].to_numpy()
+            chose = (df[f'Choice{t}'] == 1).to_numpy()
+            color = c[f'Q{t}']
+            ax.plot(x[chose & rewarded], q[chose & rewarded],
+                    linestyle='none', marker='^', color=color)
+            ax.plot(x[chose & ~rewarded], q[chose & ~rewarded],
+                    linestyle='none', marker='s', color=color)
+        return [mlines.Line2D([], [], color='k', marker='^', linestyle='none', label='Rewarded'),
+                mlines.Line2D([], [], color='k', marker='s', linestyle='none', label='Unrewarded')]
+
+    def _shade_blocks(self, ax, rew_prob, start, stop):
+        """Shade every other block. rew_prob is the already-sliced array for
+        trials start..stop-1; x positions are absolute trial numbers."""
+        edges = np.nonzero(np.diff(rew_prob))[0] + start + 1  # first trial of each new block
+        if len(edges) % 2:                                    # odd -> last shaded block runs to end
+            edges = np.append(edges, stop)
+        for e0, e1 in zip(edges[::2], edges[1::2]):
+            ax.axvspan(e0, e1, color='k', alpha=0.15, lw=0)
+        return
+
+    def _add_fr(self, ax, x, start, stop, unit, smooth_window, color):
+        """Plot a unit's per-trial firing rate on a twin y-axis. Returns ax2."""
+        fr = self.Spikes.raw_fr_df[unit]
+        if len(fr) != len(self.behavior_df):
+            raise ValueError(f'raw_fr_df has {len(fr)} trials but behavior_df has '
+                             f'{len(self.behavior_df)}; trials would be misaligned')
+        if smooth_window is not None:
+            # smooth over the whole session so the window edges use real neighbors
+            fr = fr.rolling(smooth_window, center=True, min_periods=1).mean()
+            label = f'Unit FR: {smooth_window} trial smoothing'
+        else:
+            label = 'Unit FR: no trial smoothing'
+
+        ax2 = ax.twinx()
+        ax2.plot(x, fr.iloc[start:stop].to_numpy(), color=color, alpha=0.7, label=label)
+        ax2.set_ylabel('Firing Rate (Hz)')
+        return ax2
+
+    def _finish(self, fig, ax, title, ylabel=None, ylabel_color=None, ylim=(-0.05, 1.05),
+                ax2=None, extra_handles=(), save_name=None, save_flag=False):
+        """Legend (merged across twin axes), labels, suptitle, and saving."""
         handles, labels = ax.get_legend_handles_labels()
-        handles.append(triangles)
-        handles.append(squares)
-        ax.legend(handles=handles)
-        ax.set_xlabel('Trials')
-        
-        fig.suptitle(f'{self.session}\n{VALUE_MODEL}')
-        
-        if save_flag:
-            utils.save_svg(fig,self.session,'ValueVsRews',PROJ_FOLDER)
-        
-        return fig,ax
-    
-    def plot_values(self,num_targs=2,trials_to_plot=[0,200],save_flag=False):
-        start=trials_to_plot[0]
-        end=trials_to_plot[1]
-        fig,ax=plt.subplots(layout='constrained')
-        
-        #Q-learning values
-        ax.plot(self.behavior_df['Q1'].iloc[start:end],color='red',label='Q1')
-        if num_targs==2:
-            ax.plot(self.behavior_df['Q2'].iloc[start:end],color='green',label='Q2')
-        
-        #shade every other block
-        edges = np.nonzero(np.diff(self.behavior_df['Rew_prob_1'].iloc[start:end]))[0]
-        y=[-0.05,1.05]
-        for edge_num in range(0,len(edges),2):
-            ax.fill_betweenx(y,edges[edge_num],edges[edge_num+1],color='k',alpha=0.15)
-        
-        #plot labels
-        ax.set_title('Modeled Values')
-        ax.legend()
-        ax.set_xlabel('Trials')
-        ax.set_ylabel('Value')
-        
-        fig.suptitle(f'{self.session}\n{VALUE_MODEL}')   
-        
-        if save_flag:
-            utils.save_svg(fig,self.session,'ValueVsRewProb',PROJ_FOLDER)
-        
-        return fig,ax
-      
+        if ax2 is not None:
+            h2, l2 = ax2.get_legend_handles_labels()
+            handles += h2
+            labels += l2
+        handles += list(extra_handles)
+        labels += [h.get_label() for h in extra_handles]
+        if handles:
+            ax.legend(handles, labels)
 
+        ax.set_title(title)
+        ax.set_xlabel('Trials')
+        if ylabel is not None:
+            ax.set_ylabel(ylabel, **({'color': ylabel_color} if ylabel_color else {}))
+        if ylabel_color is not None:
+            ax.tick_params(axis='y', labelcolor=ylabel_color)
+        if ylim is not None:
+            ax.set_ylim(ylim)
+
+        fig.suptitle(f'{self.session}\n{self.value_model}')
+
+        if save_flag:
+            utils.save_svg(fig, self.session, save_name, PROJ_FOLDER)
+
+    def _specific_value_kwargs(self, value_type):
+        """Shared settings for the single-value plots."""
+        color = 'red'
+        return dict(value_cols=[value_type],
+                    colors={value_type: color, 'Rew_prob_1': color, 'Rew_prob_2': color},
+                    ylabel_color=color, ylim=None)
+    
+
+    
 
     def plot_values_lr_grid(self, num_targs=2, trials_to_plot=(0, 200),
                     dual_color_by='pos', dual_other_alpha=None,
@@ -800,157 +779,6 @@ class BehaviorPlots:
             figs[value_model] = (fig, axs)
 
         return figs
-
-    
-    def plot_values_vs_rewprob(self,num_targs=2,trials_to_plot=[0,200],save_flag=False):
-        start=trials_to_plot[0]
-        end=trials_to_plot[1]
-        fig,ax=plt.subplots(layout='constrained')
-        
-        #Q-learning values
-        ax.plot(self.behavior_df['Q1'].iloc[start:end],color='red',label='Q1')
-        if num_targs==2:
-            ax.plot(self.behavior_df['Q2'].iloc[start:end],color='green',label='Q2')
-        
-        #actual rew prob
-        ax.plot(self.behavior_df['Rew_prob_1'].iloc[start:end],color='red',linestyle='--',label='Reward Probability 1')
-        if num_targs==2:
-            ax.plot(self.behavior_df['Rew_prob_2'].iloc[start:end],color='green',linestyle='--',label='Reward Probability 2')
-        
-        #plot labels
-        ax.set_title('Modeled Values vs Actual Reward Probability')
-        ax.legend()
-        ax.set_xlabel('Trials')
-        ax.set_ylabel('Value')
-        
-        fig.suptitle(f'{self.session}\n{VALUE_MODEL}')   
-        
-        if save_flag:
-            utils.save_svg(fig,self.session,'ValueVsRewProb',PROJ_FOLDER)
-        
-        return fig,ax
-    
-    def plot_specific_value_vs_rewprob(self,value_type='Q1',num_trials_to_plot=200,save_flag=False):
-        
-        fig,ax=plt.subplots(layout='constrained')
-        
-        color = 'red'
-        
-        #Q-learning values
-        ax.plot(self.behavior_df[value_type].iloc[:num_trials_to_plot],color=color,label=value_type)
-        
-        #actual rew prob (only for q1 and q2)
-        if value_type == 'Q1':
-            ax.plot(self.behavior_df['Rew_prob_1'].iloc[:num_trials_to_plot],color=color,linestyle='--',label='Reward Probability 1')
-        elif value_type == 'Q2':
-            ax.plot(self.behavior_df['Rew_prob_2'].iloc[:num_trials_to_plot],color=color,linestyle='--',label='Reward Probability 2')
-        
-        #plot labels
-        ax.set_title(f'Modeled {value_type} Values')
-        ax.legend()
-        ax.set_xlabel('Trials')
-        ax.set_ylabel('Value',color=color)
-        ax.tick_params(axis='y', labelcolor=color)
-        
-        fig.suptitle(f'{self.session}\n{VALUE_MODEL}')   
-        
-        if save_flag:
-            utils.save_svg(fig,self.session,'SpecificValue',PROJ_FOLDER)
-        
-        
-        return fig,ax
-    
-    def plot_value_dist(self,save_flag=False):
-        
-        def get_values_rewprob_volatility(df,stable_or_volatile,rew_prob):
-            Q1 = df['Q1'].loc[(df[stable_or_volatile]==1) & (df['Rew_prob_1']==rew_prob)]
-            Q2 = df['Q2'].loc[(df[stable_or_volatile]==1) & (df['Rew_prob_2']==rew_prob)]
-            
-            return np.concatenate([Q1,Q2])
-        
-        ## Histogram plots
-        
-        bins=np.linspace(0.0,1.0,num=20)
-        
-        # rewprob = 0/1 plot
-        fig,ax=plt.subplots(layout='constrained')
-        fig.suptitle(self.session)
-        ax.set_title('Easy Choices')
-        for i,stable_or_volatile in enumerate(['Stable','Volatile']):
-            for ii,rew_prob in enumerate([0.,1.]):
-                values = get_values_rewprob_volatility(self.behavior_df,stable_or_volatile,rew_prob)
-                ax.hist(values,density=True,bins=bins,histtype='step',
-                        label=stable_or_volatile,linestyle=LINESTYLES[i],color=COLORS[ii])
-                
-        # rewprob = 0.2/0.8 plot
-        fig,ax=plt.subplots(layout='constrained')
-        fig.suptitle(self.session)
-        ax.set_title('Medium Choices')
-        for i,stable_or_volatile in enumerate(['Stable','Volatile']):
-            for ii,rew_prob in enumerate([0.2,0.8]):
-                values = get_values_rewprob_volatility(self.behavior_df,stable_or_volatile,rew_prob)
-                ax.hist(values,density=True,bins=bins,histtype='step',
-                        label=stable_or_volatile,linestyle=LINESTYLES[i],color=COLORS[ii])
-                
-                
-        # rewprob = 0.4/0.6 plot
-        fig,ax=plt.subplots(layout='constrained')
-        fig.suptitle(self.session)
-        ax.set_title('Hard Choices')
-        for i,stable_or_volatile in enumerate(['Stable','Volatile']):
-            for ii,rew_prob in enumerate([0.4,0.6]):
-                values = get_values_rewprob_volatility(self.behavior_df,stable_or_volatile,rew_prob)
-                ax.hist(values,density=True,bins=bins,histtype='step',
-                        label=stable_or_volatile,linestyle=LINESTYLES[i],color=COLORS[ii])
-        
-            
-        # ## Variance Bar plots
-        
-        # # rewprob = 0/1 plot
-        # fig,ax=plt.subplots(layout='constrained')
-        # for i,stable_or_volatile in enumerate(['Stable','Volatile']):
-        #     rew_prob = 0.
-        #     values1 = get_values_rewprob_volatility(self.behavior_df,stable_or_volatile,rew_prob)
-        #     rew_prob = 1.
-        #     values2 = get_values_rewprob_volatility(self.behavior_df,stable_or_volatile,rew_prob)
-        #     values = np.concatenate([values1,values2])
-        #     ax.bar(i,np.var(values),label=stable_or_volatile,hatch=HATCHSTYLES[i],color='gray')
-                
-        # # rewprob = 0.2/0.8 plot
-        # fig,ax=plt.subplots(layout='constrained')
-        # for i,stable_or_volatile in enumerate(['Stable','Volatile']):
-        #     rew_prob = 0.2
-        #     values1 = get_values_rewprob_volatility(self.behavior_df,stable_or_volatile,rew_prob)
-        #     rew_prob = 0.8
-        #     values2 = get_values_rewprob_volatility(self.behavior_df,stable_or_volatile,rew_prob)
-        #     values = np.concatenate([values1,values2])
-        #     ax.bar(i,np.var(values),label=stable_or_volatile,hatch=HATCHSTYLES[i],color='gray')
-                
-                
-        # # rewprob = 0.4/0.6 plot
-        # fig,ax=plt.subplots(layout='constrained')
-        # for i,stable_or_volatile in enumerate(['Stable','Volatile']):
-        #     rew_prob = 0.4
-        #     values1 = get_values_rewprob_volatility(self.behavior_df,stable_or_volatile,rew_prob)
-        #     rew_prob = 0.6
-        #     values2 = get_values_rewprob_volatility(self.behavior_df,stable_or_volatile,rew_prob)
-        #     values = np.concatenate([values1,values2])
-        #     ax.bar(i,np.var(values),label=stable_or_volatile,hatch=HATCHSTYLES[i],color='gray')
-
-        
-        
-        
-
-        
-        
-        
-        if save_flag:
-            utils.save_svg(fig,self.session,'ValueDistribution',PROJ_FOLDER)
-        
-        return #kurt_vol,kurt_stab
-    
-
-    
     
     def get_behavior_var_corr(self,list_of_vars):
         

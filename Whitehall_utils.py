@@ -16,6 +16,7 @@ import os
 import time
 import pickle
 import sklearn
+import shutil
 # import neurodsp
 # import matplotlib
 import numpy as np
@@ -51,6 +52,9 @@ def flatten(xs):
     else:
         result.append(xs)
     return result
+
+def get_session_from_unit(unit): # "Unit C-1-03 braz20260911_03_te2608_u1" -> 'braz20260911_03_te2608'
+    return unit.split()[-1].rsplit('_', 1)[0]  
 
 def get_avg_sem(arr,axis):
     avg = np.nanmean(arr,axis=axis)
@@ -277,7 +281,7 @@ def linear_encoding_regression(spikes,behavior,normalize_fr_across_trials=False)
     '''
     Parameters
     ----------
-    spikes : (1 x num_trials) array of spiking information (psth timebin info or firing rate).
+    spikes : (num_trials x 1) array of spiking information (psth timebin info or firing rate).
     behavior : (num_trials x num_regressors) array of behavioral information (do not include const. This will be added internally).
         behavior is automatically zscored across trials.
     normalize_fr_across_trials : bool.
@@ -655,3 +659,12 @@ def does_pkl_exist(obj_name,session,data_folder):
     
 def does_csv_exist(df_name,session,data_folder):
     return os.path.exists(os.path.join(data_folder,session,f'{session}_{df_name}_df.csv'))
+
+def copy_dfs(src_data_folder, dst_data_folder, df_name):
+    for session in os.listdir(src_data_folder):
+        src = os.path.join(src_data_folder, session, f'{session}_{df_name}_df.csv')
+        dst_dir = os.path.join(dst_data_folder, session)
+        if os.path.isfile(src) and os.path.isdir(dst_dir):
+            shutil.copy2(src, dst_dir)
+            print(f'{src} saved into {dst_dir}.')
+    return

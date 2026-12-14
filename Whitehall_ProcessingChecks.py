@@ -307,3 +307,7 @@ def plot_unit_psth(DATA, unit, normalize_across_trials=False, normalize_within_t
     plt.show()
 
     return fig
+
+
+
+

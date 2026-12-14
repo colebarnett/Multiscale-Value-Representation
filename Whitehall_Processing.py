@@ -57,7 +57,7 @@ from TwoStageQLearning_BaselineSide import Calc_DistrQlearning_2Targs_BaselineSi
 os.chdir(PROJ_FOLDER)
 
 
-#%% Main
+#### Main
 
 class ProcessSpikes:
     '''
@@ -749,7 +749,35 @@ class ProcessBehavior:
             
         utils.save_pkl(allmodels_dict_out,'LR_Grid_behavior_dfs_dict',self.session,DATA_FOLDER)
                 
-        return 
+        return
+    
+    # def print_block_anova(self,variables, prob_col='Rew_prob_1'):
+    #     """One-way ANOVA of each variable across reward-probability blocks."""
+    #     rp = self.behavior_df[prob_col].to_numpy()
+    #     block = np.r_[0, np.cumsum(np.diff(rp) != 0)]   # local only, not added to df
+    #     n_blocks = block.max() + 1
+    
+    #     print(f'One-way ANOVA across {n_blocks} blocks')
+    #     print(f'{"var":15s} {"F":>8s} {"df":>11s} {"p":>10s}')
+    #     for v in variables:
+    #         x = self.behavior_df[v].to_numpy()
+    #         groups = [x[block == b] for b in range(n_blocks)]
+    #         F, p = sp.stats.f_oneway(*groups)
+    #         dof = f'({n_blocks - 1},{len(x) - n_blocks})'
+    #         print(f'{v:15s} {F:8.3f} {dof:>11s} {p:10.3g}')
+            
+    #     return
+    
+    def print_range_var(self, variables):
+        """Print min, max, range, and variance for each variable."""
+        print(f'{"var":15s} {"min":>9s} {"max":>9s} {"range":>9s} {"variance":>10s}')
+        for v in variables:
+            x = self.behavior_df[v].to_numpy()
+            lo, hi = np.nanmin(x), np.nanmax(x)
+            print(f'{v:15s} {lo:9.4f} {hi:9.4f} {hi - lo:9.4f} {np.nanvar(x, ddof=1):10.4f}')
+        return
+
+
     
 class ProcessLFP:
     '''

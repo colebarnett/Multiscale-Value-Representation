@@ -34,55 +34,21 @@ from matplotlib.colors import Normalize
 # from numpy.polynomial.polynomial import polyfit
 
 import Whitehall_utils as utils
+from Whitehall_FL_Null import CalcProbNull
 from file_info import get_block_info, get_area_info
 # import DecisionMakingBehavior_Whitehall as BehaviorAnalysis
 from Whitehall_Globals import (SUBSESSIONS,SESSIONS,
 PROJ_FOLDER,BMI_FOLDER,DATA_FOLDER,NS_FOLDER,NSX_FOLDER,
-REGRESSOR_SUPERSET_DICT,ALL_REGRESSORS,FREQ_BANDS,AREAS,REW_PROBS,
+NUISANCE_REGRESSORS,VALUE_REGRESSORS,FREQ_BANDS,AREAS,REW_PROBS,
 VALUE_MODEL,ALIGNMENT,HOLD_DURATION,ENCODING_WINDOW,
 T_BEFORE,T_AFTER,T_BOXCAR_SIZE,T_STEP,T_VECTOR,N_TIMEBINS,MIN_FR_THRESH,MIN_NUM_TRIALS,
-LEARNING_RATES,ALPHA_THRESHOLD,
+LEARNING_RATES,ALPHA_THRESHOLD,N_PERMUT,
 COLORS,LINESTYLES,MARKERSTYLES,HATCHSTYLES)
 
 
 os.chdir(PROJ_FOLDER)
 
 #### Main
-
-def _timebin_lin_reg(psth,behav_df,value_type,normalize_across_trials):
-    # regress fr against the given behavior calculated for this learning rate and set of regressors
-    # do this for each timebin
-    
-    fits = [utils.linear_encoding_regression(psth[:,k],behav_df,normalize_across_trials) for k in range(N_TIMEBINS)]
-    
-    fit_fpvals = np.array([f.f_pvalue for f in fits])
-    reg_pvals = np.array([f.pvalues[value_type] for f in fits])
-    beta_coefs = np.array([f.params[value_type] for f in fits])
-    rsqrs = np.array([f.rsquared for f in fits])
-    lls = np.array([f.llf for f in fits])
-    
-    return fit_fpvals, reg_pvals, beta_coefs, rsqrs, lls
-
-def _lr_timebin_lin_reg(learning_rates,Behavior,psth_subsess,trials,regressors,neuron_type,value_model,normalize_across_trials):
-    # Do _timebin_lin_reg() but for any given learning rate(s)
-    
-    #get behav with any lrs for the current subsess
-    Behavior.get_behavior(Q_learning=True,learning_rates=learning_rates,value_model=value_model)
-    behav_subsess = Behavior.behavior_df[regressors].iloc[trials]
-    
-    # regress fr against the behavior calculated for this learning rate and set of regressors
-    # do this for each timebin
-    fit_fpvals, reg_pvals, beta_coefs, rsqrs, lls = _timebin_lin_reg(psth_subsess,behav_subsess,neuron_type,normalize_across_trials)
-    
-    return fit_fpvals, reg_pvals, beta_coefs, rsqrs, lls
-
-def _best_ll_lr_timebin_lin_reg(learning_rates,Behavior,psth,trials,regressors,neuron_type,value_model,normalize_across_trials,n_consec):
-    # Do _lr_timebin_lin_reg() and return the avg of the best N log likelihoods, where N=ENCODING_NCONSEC
-    
-    _, _, _, _, lls = _lr_timebin_lin_reg(learning_rates,Behavior,psth,trials,regressors,neuron_type,value_model,normalize_across_trials)
-
-    return utils.mean_of_top_n_of_arr(lls,n_consec)
-
 
 
 class Process_LearningRates:
@@ -128,7 +94,7 @@ class Process_LearningRates:
         self.allsess_lr_df = utils.merge_sessions_df(self.lr_dfs)
         utils.save_csv(self.allsess_lr_df,file_save_name,'',DATA_FOLDER)
         
-        return 
+        return   
     
     @staticmethod    
     def get_learning_rates(psth_dict,Behavior,lr_grid_behav_dict,
@@ -136,52 +102,16 @@ class Process_LearningRates:
                            do_even_num_trials=True,
                            normalize_within_trials=False,
                            normalize_across_trials=True,
-                           encoding_alpha_thresh=0.005, #significance threshold for each timebin
+                           encoding_alpha_thresh=0.05, #significance threshold for n_consec timebin avg
                            n_consec=3, #num of consecutive significant time bins needed to be determined as encoding):     
-                           ):
-        
-        ## Define functions that will be used here
-        def _timebin_lin_reg(psth,behav_df,value_type):
-            # regress fr against the given behavior calculated for this learning rate and set of regressors
-            # do this for each timebin
-            
-            fits = [utils.linear_encoding_regression(psth[:,k],behav_df,normalize_across_trials) for k in range(N_TIMEBINS)]
-            
-            fit_fpvals = np.array([f.f_pvalue for f in fits])
-            reg_pvals = np.array([f.pvalues[value_type] for f in fits])
-            beta_coefs = np.array([f.params[value_type] for f in fits])
-            rsqrs = np.array([f.rsquared for f in fits])
-            lls = np.array([f.llf for f in fits])
-            
-            return fit_fpvals, reg_pvals, beta_coefs, rsqrs, lls
-        
-        def _lr_timebin_lin_reg(learning_rates,Behavior,psth_subsess,trials,regressors,neuron_type):
-            # Do _timebin_lin_reg() but for any given learning rate(s)
-            
-            #get behav with any lrs for the current subsess
-            Behavior.get_behavior(Q_learning=True,learning_rates=learning_rates,value_model=value_model)
-            behav_subsess = Behavior.behavior_df[regressors].iloc[trials]
-            
-            # regress fr against the behavior calculated for this learning rate and set of regressors
-            # do this for each timebin
-            fit_fpvals, reg_pvals, beta_coefs, rsqrs, lls = _timebin_lin_reg(psth_subsess,behav_subsess,neuron_type)
-            
-            return fit_fpvals, reg_pvals, beta_coefs, rsqrs, lls
-        
-        def _best_ll_lr_timebin_lin_reg(learning_rates,Behavior,psth,trials,regressors,neuron_type):
-            # Do _lr_timebin_lin_reg() and return the avg of the best N log likelihoods, where N=ENCODING_NCONSEC
-            
-            _, _, _, _, lls = _lr_timebin_lin_reg(learning_rates,Behavior,psth,trials,regressors,neuron_type)
-
-            return utils.mean_of_top_n_of_arr(lls,n_consec)
-        
+                           ):        
         
         
         # Value regressors at the behaviorally fit learning rates (used for the encoding filter)
         Behavior.get_behavior(Q_learning=True,value_model=value_model)
         behavior_df_orig = Behavior.behavior_df.copy() 
-        behav_alpha = Behavior.Q_learning_params['alpha'] # read now, before the optimizer changes Behavior
-        behavioral_lrs = [behav_alpha, behav_alpha] if 'Dual' in value_model else [behav_alpha]
+        # behav_alpha = Behavior.Q_learning_params['alpha'] # read now, before the optimizer changes Behavior
+        # behavioral_lrs = [behav_alpha, behav_alpha] if 'Dual' in value_model else [behav_alpha]
     
         units = psth_dict.keys()
         print(f'{len(units)} neurons')
@@ -219,38 +149,16 @@ class Process_LearningRates:
                 #get trials for subsession
                 psth_subsess = psths[trials,:] #psths for all subsession trials
                 
-                ## Encoding filter: test each regressor set at the behavioral learning rates
-                ## Only regressor sets that pass are carried into the grid search; if none pass, 
-                ## the grid search does no regressions and the optimizer is skipped (neuron_type stays 'None')
-                ## The best passing fit seeds the search, so grid/optimizer LRs must beat the behavioral LRs
-                best_rsqr = 0.
-                best_learning_rates = ['None','None'] if 'Dual' in value_model else ['None']
-                neuron_type = 'None'
-                betas = 'None'
-                bin_idxs = 'None'
-                passing_regressors = {}
-                for value_type,regressors in REGRESSOR_SUPERSET_DICT.items():
-                    behav_subsess = behavior_df_orig[regressors].iloc[trials]
-                    fit_fpvals, reg_pvals, beta_coefs, rsqrs, _ = _timebin_lin_reg(psth_subsess,behav_subsess,value_type)
-                    is_signif, signif_bin_idxs = utils.find_sig_bins(fit_fpvals, reg_pvals, encoding_alpha_thresh, n_consec)
-                    if is_signif:
-                        passing_regressors[value_type] = regressors
-                        
-                        #avg of best rsqrs only, same scoring as the grid search
-                        avg_rsqr = utils.mean_of_top_n_of_arr(rsqrs,n_consec)
-                        if avg_rsqr > best_rsqr:
-                            best_rsqr = avg_rsqr
-                            best_learning_rates = list(behavioral_lrs)
-                            neuron_type = value_type
-                            betas = beta_coefs[signif_bin_idxs]
-                            bin_idxs = signif_bin_idxs
-                passed_filter = len(passing_regressors) > 0
-                
                 ## Dual LR Case
                 if 'Dual' in value_model: 
                 
                     ## Do regression for all learning rate combos
-                    ## Keep regressor set and learning rate(s) that fit best (starting from the behavioral-LR seed)
+                    ## Keep regressor set and learning rate(s) that have best p value 
+                    
+                    # Initialize trackers
+                    best_pval = encoding_alpha_thresh #must be better than preset thresh to get off the ground
+                    best_learning_rates = ['None','None']
+                    neuron_type = 'None'
                 
                     ##Grid search
                     for pos_alpha in learning_rate_grid:
@@ -260,160 +168,51 @@ class Process_LearningRates:
                             behavior_df = lr_grid_behav_dict[value_model]['data'][(pos_alpha, neg_alpha)]
                             
                             # get set of regressors 
-                            for value_type,regressors in passing_regressors.items():
+                            for value_reg in VALUE_REGRESSORS:
                                 
-                                behav_subsess = behavior_df[regressors].iloc[trials]       
+                                behav_subsess = behavior_df.iloc[trials]
                                 
-                                # regress fr against the behavior calculated for this learning rate and set of regressors
-                                # do this for each timebin
-                                fit_fpvals, reg_pvals, beta_coefs, rsqrs, lls = _timebin_lin_reg(psth_subsess,behav_subsess,value_type)
-                                
-                                # only consider if regression and value regressor are both significant
-                                is_signif,signif_bin_idxs = utils.find_sig_bins(fit_fpvals, reg_pvals, encoding_alpha_thresh, n_consec)
-                                if is_signif: 
-                                    
-                                    #avg of best rsqrs only. So as to not punish if more bins are signif but with lower rsqr
-                                    avg_rsqr = utils.mean_of_top_n_of_arr(rsqrs,n_consec) 
-                                    
-                                    # take lr and value type if it yields the best rsqr so far, otherwise continue on
-                                    if avg_rsqr > best_rsqr:
-                                        best_rsqr = avg_rsqr
-                                        best_learning_rates = [pos_alpha,neg_alpha]
-                                        neuron_type = value_type
-                                        betas = beta_coefs[signif_bin_idxs]
-                                        bin_idxs = signif_bin_idxs
-    
-                
-                    ## Refine grid search using optimizer
-                    if neuron_type != 'None':
-                        regressors = REGRESSOR_SUPERSET_DICT[neuron_type]
-                        
-                        nll = lambda *args: -1*_best_ll_lr_timebin_lin_reg(*args)
-                        x0 = best_learning_rates  # [pos_alpha, neg_alpha]
-                        result_A = sp.optimize.minimize(nll, x0, 
-                        		   args=(Behavior,psth_subsess,trials,regressors,neuron_type),
-                        		   bounds=[(0.01,1), (0.01,1)],
-                        		   method='Nelder-Mead',
-                                   tol=1e-4)
-                        [pos_alpha,neg_alpha] = result_A["x"]
-                        
-                        ## Redo timebin regs with optimized lrs to see if it is actually better
-                        fit_fpvals, reg_pvals, beta_coefs, rsqrs, lls = _lr_timebin_lin_reg([pos_alpha, neg_alpha], Behavior, psth_subsess, trials, regressors, neuron_type)
-                        
-                        # only consider if regression and value regressor are both significant
-                        is_signif,signif_bin_idxs = utils.find_sig_bins(fit_fpvals, reg_pvals, encoding_alpha_thresh, n_consec)
-                        if is_signif: 
+                                timebin_pvals = [CalcProbNull(psth_subsess[:,k],behav_subsess[value_reg],behav_subsess[NUISANCE_REGRESSORS],n_premutations=N_PERMUT,stat='t').run() for k in range(N_TIMEBINS)]
                             
-                            #avg of best rsqrs only. So as to not punish if more bins are signif but with lower rsqr
-                            avg_rsqr = utils.mean_of_top_n_of_arr(rsqrs,n_consec) 
-                            
-                            # take lr and value type if it yields the best rsqr so far
-                            if avg_rsqr > best_rsqr:
-                                best_rsqr = avg_rsqr
-                                best_learning_rates = [pos_alpha,neg_alpha]
-                                # neuron_type = value_type # this isnt changed by the optimizer
-                                betas = beta_coefs[signif_bin_idxs]
-                                bin_idxs = signif_bin_idxs
+                                is_better,min_pval = utils.consider(timebin_pvals, best_pval, n_consec)
+                                
+                                if is_better:
+                                    best_pval = min_pval
+                                    best_learning_rates = [pos_alpha,neg_alpha]
+                                    neuron_type = value_reg
                             
                     
                     #save out info for unit
                     lr_row_dict = {'Unit': unit,
                                    'Subsession': stable_or_volatile,
                                    'Neuron Type': neuron_type,
-                                   'Passed Filter': passed_filter,
                                    'Pos Learning Rate': best_learning_rates[0],
                                    'Neg Learning Rate': best_learning_rates[1],
-                                   'Timebin Indices': bin_idxs,
-                                   'Beta Coefs': betas,
-                                   'R-Squared': best_rsqr}
+                                   'p-value': best_pval}
                     df_rows_learning_rates.append(lr_row_dict)
                     
                     
                     
                 ## Single LR Case    
-                if 'Dual' not in value_model:
+                # if 'Dual' not in value_model:
                     
-                    ## Do regression for all learning rate combos
-                    ## Keep regressor set and learning rate(s) that fit best (starting from the behavioral-LR seed)
+                #     ## Do regression for all learning rate combos
+                #     ## Keep regressor set and learning rate(s) that fit best (starting from the behavioral-LR seed)
                 
-                    ##Grid search
-                    for alpha in learning_rate_grid:
+                #     ##Grid search
+                #     for alpha in learning_rate_grid:
                             
-                        alpha = np.round(alpha,decimals=2).astype(float) # to help with floating point errors
-                        behavior_df = lr_grid_behav_dict[value_model]['data'][(alpha)]
+                #         alpha = np.round(alpha,decimals=2).astype(float) # to help with floating point errors
+                #         behavior_df = lr_grid_behav_dict[value_model]['data'][(alpha)]
                         
-                        # get set of regressors 
-                        for value_type,regressors in passing_regressors.items():
-                            
-                            behav_subsess = behavior_df[regressors].iloc[trials]       
-                            
-                            # regress fr against the behavior calculated for this learning rate and set of regressors
-                            # do this for each timebin
-                            fit_fpvals, reg_pvals, beta_coefs, rsqrs, lls = _timebin_lin_reg(psth_subsess,behav_subsess,value_type)
-                            
-                            # only consider if regression and value regressor are both significant
-                            is_signif,signif_bin_idxs = utils.find_sig_bins(fit_fpvals, reg_pvals, encoding_alpha_thresh, n_consec)
-                            if is_signif: 
-                                
-                                #avg of best rsqrs only. So as to not punish if more bins are signif but with lower rsqr
-                                avg_rsqr = utils.mean_of_top_n_of_arr(rsqrs,n_consec) 
-                                
-                                # take lr and value type if it yields the best rsqr so far, otherwise continue on
-                                if avg_rsqr > best_rsqr:
-                                    best_rsqr = avg_rsqr
-                                    best_learning_rates = [alpha]
-                                    neuron_type = value_type
-                                    betas = beta_coefs[signif_bin_idxs]
-                                    bin_idxs = signif_bin_idxs
-    
-                
-                    ## Refine grid search using optimizer
-                    if neuron_type != 'None':
-                        regressors = REGRESSOR_SUPERSET_DICT[neuron_type]
-                        
-                        nll = lambda *args: -1*_best_ll_lr_timebin_lin_reg(*args)
-                        x0 = best_learning_rates  # [alpha]
-                        result_A = sp.optimize.minimize(nll, x0, 
-                        		   args=(Behavior,psth_subsess,trials,regressors,neuron_type),
-                        		   bounds=[(0.01,1)],
-                        		   method='Nelder-Mead',
-                                   tol=1e-4)
-                        [alpha] = result_A["x"]
-                        
-                        ## Redo timebin regs with optimized lrs to see if it is actually better
-                        fit_fpvals, reg_pvals, beta_coefs, rsqrs, lls = _lr_timebin_lin_reg([alpha], Behavior, psth_subsess, trials, regressors, neuron_type)
-                        
-                        # only consider if regression and value regressor are both significant
-                        is_signif,signif_bin_idxs = utils.find_sig_bins(fit_fpvals, reg_pvals, encoding_alpha_thresh, n_consec)
-                        if is_signif: 
-                            
-                            #avg of best rsqrs only. So as to not punish if more bins are signif but with lower rsqr
-                            avg_rsqr = utils.mean_of_top_n_of_arr(rsqrs,n_consec) 
-                            
-                            # take lr and value type if it yields the best rsqr so far
-                            if avg_rsqr > best_rsqr:
-                                best_rsqr = avg_rsqr
-                                best_learning_rates = [alpha]
-                                # neuron_type = value_type # this isnt changed by the optimizer
-                                betas = beta_coefs[signif_bin_idxs]
-                                bin_idxs = signif_bin_idxs
-                            
-                    
-                    #save out info for unit
-                    lr_row_dict = {'Unit': unit,
-                                   'Subsession': stable_or_volatile,
-                                   'Neuron Type': neuron_type,
-                                   'Passed Filter': passed_filter,
-                                   'Learning Rate': best_learning_rates[0],
-                                   'Timebin Indices': bin_idxs,
-                                   'Beta Coefs': betas,
-                                   'R-Squared': best_rsqr}
-                    df_rows_learning_rates.append(lr_row_dict)
+                       
                 
                 utils.get_time_left(start,i,len(units))
                                 
         learning_rate_df = pd.DataFrame(df_rows_learning_rates) #rows: units x subsessions
         # utils.save_csv(learning_rate_df,'LR',"debug",DATA_FOLDER)
+        
+        
 
         return learning_rate_df
 

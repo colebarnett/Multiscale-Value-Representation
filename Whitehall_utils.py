@@ -270,6 +270,39 @@ def mean_of_top_n_of_arr(arr,n):
     assert arr.size >= n
     return np.sort(arr)[-n:].mean()
 
+def mean_of_smallest_n_of_arr(arr,n):
+    """Return the mean of the n largest values of arr."""
+    arr = np.asarray(arr)
+    assert arr.size >= n
+    return np.sort(arr)[:n].mean()
+
+def consider(timebin_pvals, best_pval, n_consec):
+    """
+    Slide a window of n_consec consecutive timebins across timebin_pvals.
+    Pass if any window's mean p-value is smaller than best_pval.
+
+    Returns
+    -------
+    passed : bool
+    min_mean : float. The smallest window mean.
+    """
+    pvals = np.asarray(timebin_pvals, dtype=float).ravel()
+
+    if pvals.size < n_consec:
+        raise ValueError(
+            f"timebin_pvals has {pvals.size} values, fewer than n_consec={n_consec}"
+        )
+    if np.isnan(pvals).any():
+        nan_idx = np.flatnonzero(np.isnan(pvals))
+        raise ValueError(f"timebin_pvals contains NaNs at indices {nan_idx.tolist()}")
+
+    window_means = np.convolve(pvals, np.ones(n_consec) / n_consec, mode="valid")
+    min_mean = window_means.min()
+
+    if min_mean < best_pval:
+        return True, min_mean
+    return False, min_mean
+
 def same_sign(arr):
     """True if no values have opposite signs (zeros allowed)."""
     arr = np.asarray(arr)

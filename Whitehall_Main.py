@@ -44,7 +44,7 @@ from Whitehall_ProcessingChecks import plot_unit_psth
 
 from Whitehall_Globals import (SUBSESSIONS,SESSIONS,
 PROJ_FOLDER,BMI_FOLDER,DATA_FOLDER,NS_FOLDER,NSX_FOLDER,
-REGRESSOR_SUPERSET_DICT,ALL_REGRESSORS,FREQ_BANDS,AREAS,REW_PROBS,
+NUISANCE_REGRESSORS,VALUE_REGRESSORS,FREQ_BANDS,AREAS,REW_PROBS,
 VALUE_MODEL,ALIGNMENT,HOLD_DURATION,ENCODING_WINDOW,
 T_BEFORE,T_AFTER,T_BOXCAR_SIZE,T_STEP,T_VECTOR,N_TIMEBINS,MIN_FR_THRESH,MIN_NUM_TRIALS,
 LEARNING_RATES,ALPHA_THRESHOLD,
@@ -130,16 +130,16 @@ DATA = SessionData(SESSIONS, SPIKES_LIST, BEHAV_LIST, LFP_LIST)
 
 #%%% Value and FR vs Trials
 
-unit, subsession, trials ="Unit C-1-19 braz20260729_03_te2539_u1", 'all trials', (0,1080)
-# lr, smoothing =  [0.01], 30
-lr, smoothing =  [0.42697082405892106], 30
+# unit, subsession, trials ="Unit C-1-19 braz20260729_03_te2539_u1", 'all trials', (0,1080)
+# # lr, smoothing =  [0.01], 30
+# lr, smoothing =  [0.42697082405892106], 30
 
 
-session = utils.get_session_from_unit(unit)
-bp=BehaviorPlots(DATA,session,subsession,lr)
-_,_,_ = bp.plot_behavior(['values', 'rewprob', 'blocks', 'fr'],
-                                value_cols=['Q2'], choice_targets=[2],
-                                unit=unit, smooth_window=smoothing,trials_to_plot=trials)
+# session = utils.get_session_from_unit(unit)
+# bp=BehaviorPlots(DATA,session,subsession,lr)
+# _,_,_ = bp.plot_behavior(['values', 'rewprob', 'blocks', 'fr'],
+#                                 value_cols=['Q2'], choice_targets=[2],
+#                                 unit=unit, smooth_window=smoothing,trials_to_plot=trials)
 
 #%% Learning Rates
 
@@ -148,14 +148,16 @@ _,_,_ = bp.plot_behavior(['values', 'rewprob', 'blocks', 'fr'],
 
 #%%% Get best learning rate for each neuron
 
-# file_name = 'LearningRates_dualbaslineside_evenntrials_acrosstrnorm_alpha005_nconsec3'
-# _ = Process_LearningRates(DATA, value_model='DualBaselineSide',
-#                             do_even_num_trials=True,
-#                             normalize_within_trials=False,
-#                             normalize_across_trials=True,
-#                             encoding_alpha_thresh=0.005,
-#                             n_consec=3,     
-#                             file_save_name=file_name)
+file_name = 'LearningRates_dualbaslineside_evenntrials_acrosstrnorm_alpha005_nconsec3'
+_ = Process_LearningRates(DATA, value_model='DualBaselineSide',
+                            do_even_num_trials=True,
+                            normalize_within_trials=False,
+                            normalize_across_trials=False,
+                            encoding_alpha_thresh=0.05,
+                            n_consec=3,     
+                            file_save_name=file_name)
+
+# os.system("shutdown /s /t 60")
 
 # file_name = 'LearningRates_baslineside_evenntrials_nonorm_alpha005_nconsec3'
 # _ = Process_LearningRates(DATA, value_model='BaselineSide',
@@ -182,12 +184,12 @@ _,_,_ = bp.plot_behavior(['values', 'rewprob', 'blocks', 'fr'],
 #%%% Analyze learning rates
 
 # file_name = 'LearningRates_dualbaslineside_evenntrials_acrosstrnorm_alpha005_nconsec3'
-file_name = 'LearningRates_neurontyping_baslineside_evenntrials_nonorm_alpha005_nconsec3'
-LR = LearningRate_Analysis(file_name,do_stable_first_only=False,do_volatile_first_only=False)
+# file_name = 'LearningRates_neurontyping_baslineside_evenntrials_nonorm_alpha005_nconsec3'
+# LR = LearningRate_Analysis(file_name,do_stable_first_only=False,do_volatile_first_only=False)
 
 # file_name = 'LearningRates_baslineside_evenntrials_nonorm_alpha005_nconsec3'
 # LR = LearningRate_Analysis(file_name,do_stable_first_only=False,do_volatile_first_only=False)
-LR.plot_learning_rate_hist_neuron_type(neuron_types=['Qoffer'])
+# LR.plot_learning_rate_hist_neuron_type(neuron_types=['Qoffer'])
 # LR.plot_learning_rate_swarms_neuron_type(neuron_types=['Qoffer'])
 # LR.plot_learning_rate_violins_neuron_type(neuron_types=['Qoffer','Qchosen'])
 
@@ -218,43 +220,43 @@ LR.plot_learning_rate_hist_neuron_type(neuron_types=['Qoffer'])
 # utils.save_csv(df_sorted,'SortedLRdf','',r"C:\Users\coleb\Desktop")
 
 #%%% Rainbow Plots of specific units
-value_model = 'BaselineSide'
-file_name = 'LearningRates_baslineside_evenntrials_nonorm_alpha005_nconsec3'
-LR = LearningRate_Analysis(file_name,do_stable_first_only=False,do_volatile_first_only=False)
-df = LR.allsess_lr_df
+# value_model = 'BaselineSide'
+# file_name = 'LearningRates_baslineside_evenntrials_nonorm_alpha005_nconsec3'
+# LR = LearningRate_Analysis(file_name,do_stable_first_only=False,do_volatile_first_only=False)
+# df = LR.allsess_lr_df
 
-units_subsessions = [('Unit D-1-31 braz20260908_03_te2599_u1','stable block'),
-                     ('Unit D-1-27 braz20260910_03_te2605_u1','volatile block'),
-                     ('Unit D-1-26 braz20260814_03_te2572_u1','volatile block'),
-                     # ('Unit D-1-03 braz20260730_03_te2542_u1','volatile block'),
-                     # ('Unit C-1-24 braz20260805_03_te2554_u1','all trials'),
+# units_subsessions = [('Unit D-1-31 braz20260908_03_te2599_u1','stable block'),
+#                      ('Unit D-1-27 braz20260910_03_te2605_u1','volatile block'),
+#                      ('Unit D-1-26 braz20260814_03_te2572_u1','volatile block'),
+#                      # ('Unit D-1-03 braz20260730_03_te2542_u1','volatile block'),
+#                      # ('Unit C-1-24 braz20260805_03_te2554_u1','all trials'),
                      
-                     # ('Unit D-1-06 braz20260804_03_te2551_u1','all trials'),
-                     ('Unit D-1-02 braz20260803_03_te2548_u1','all trials'),
-                     ('Unit D-1-13 braz20260910_03_te2605_u1','stable block'),
-                     ('Unit D-1-03 braz20260729_03_te2539_u1','stable block'),
-                     ('Unit D-1-22 braz20260925_03_te2625_u1','stable block')]
+#                      # ('Unit D-1-06 braz20260804_03_te2551_u1','all trials'),
+#                      ('Unit D-1-02 braz20260803_03_te2548_u1','all trials'),
+#                      ('Unit D-1-13 braz20260910_03_te2605_u1','stable block'),
+#                      ('Unit D-1-03 braz20260729_03_te2539_u1','stable block'),
+#                      ('Unit D-1-22 braz20260925_03_te2625_u1','stable block')]
 
-for unit,subsession in units_subsessions:
-    # Get unit data
-    regressor = df['Neuron Type'].loc[(df['Unit']==unit) & (df['Subsession']==subsession)].values[0]
-    learning_rates = df['Learning Rate'].loc[(df['Unit']==unit) & (df['Subsession']==subsession)].values[0]
+# for unit,subsession in units_subsessions:
+#     # Get unit data
+#     regressor = df['Neuron Type'].loc[(df['Unit']==unit) & (df['Subsession']==subsession)].values[0]
+#     learning_rates = df['Learning Rate'].loc[(df['Unit']==unit) & (df['Subsession']==subsession)].values[0]
     
-    _,_,_ = \
-        LearningRate_Analysis.rainbow_temporal_encoding_plots_new(DATA,
-                unit, regressor, [learning_rates], value_model,
-                alpha=0.005, n_consec=3, n_value_bins=8, 
-                normalize_across_trials=False, normalize_within_trials=False)
+#     _,_,_ = \
+#         LearningRate_Analysis.rainbow_temporal_encoding_plots_new(DATA,
+#                 unit, regressor, [learning_rates], value_model,
+#                 alpha=0.005, n_consec=3, n_value_bins=8, 
+#                 normalize_across_trials=False, normalize_within_trials=False)
     
 
 #%%% Investigate R-sqr of lr units
 # file_name = 'LearningRates_baslineside_evenntrials_nonorm_alpha005_nconsec3'
 # LR = LearningRate_Analysis(file_name,do_stable_first_only=False,do_volatile_first_only=False)
 
-_=LearningRate_Analysis.plot_rsquared_violins(LR.allsess_lr_df, group_by="subsession")
-_=LearningRate_Analysis.plot_rsquared_violins(LR.allsess_lr_df, group_by="neuron_type")
-_=LearningRate_Analysis.plot_rsquared_violins(LR.allsess_lr_df, group_by="area")
-_=LearningRate_Analysis.plot_rsquared_3d(LR.allsess_lr_df, subsession="all trials")
+# _=LearningRate_Analysis.plot_rsquared_violins(LR.allsess_lr_df, group_by="subsession")
+# _=LearningRate_Analysis.plot_rsquared_violins(LR.allsess_lr_df, group_by="neuron_type")
+# _=LearningRate_Analysis.plot_rsquared_violins(LR.allsess_lr_df, group_by="area")
+# _=LearningRate_Analysis.plot_rsquared_3d(LR.allsess_lr_df, subsession="all trials")
     
 #%%% Rainbow plots of ALL units
 
@@ -302,3 +304,7 @@ _=LearningRate_Analysis.plot_rsquared_3d(LR.allsess_lr_df, subsession="all trial
 
 # _=plot_unit_psth(DATA, unit='Unit D-1-10 braz20260803_03_te2548_u1', normalize_across_trials=False, normalize_within_trials=False)
 # _=plot_unit_psth(DATA, unit='Unit D-1-10 braz20260803_03_te2548_u1', normalize_across_trials=False, normalize_within_trials=True)
+
+#%% Check rewprobs and stab/vol
+
+# Whitehall_BehaviorAnalysis.check_rewprobs(DATA)

@@ -36,7 +36,7 @@ from Whitehall_Processing import ProcessBehavior
 
 from Whitehall_Globals import (SUBSESSIONS,SESSIONS,
 PROJ_FOLDER,BMI_FOLDER,DATA_FOLDER,NS_FOLDER,NSX_FOLDER,
-REGRESSOR_SUPERSET_DICT,ALL_REGRESSORS,FREQ_BANDS,AREAS,REW_PROBS,
+NUISANCE_REGRESSORS,VALUE_REGRESSORS,FREQ_BANDS,AREAS,REW_PROBS,
 VALUE_MODEL,ALIGNMENT,HOLD_DURATION,ENCODING_WINDOW,
 T_BEFORE,T_AFTER,T_BOXCAR_SIZE,T_STEP,T_VECTOR,N_TIMEBINS,MIN_FR_THRESH,MIN_NUM_TRIALS,
 LEARNING_RATES,ALPHA_THRESHOLD,
@@ -978,3 +978,54 @@ def plot_behavior_new(DATA,session_to_plot=''):
             Behav.plot_choices_vs_rewprob(num_targs=1,num_trials_to_plot=300,save_flag=False)
             
     return 
+
+
+def check_rewprobs(DATA):
+    for s,session in enumerate(SESSIONS):
+        Spikes, Behav, _ = DATA.get(s,session)
+        print(f'\n---{session}---')
+        
+        # stab = Behav.behavior.is_stable_block
+        # vol = Behav.behavior.is_volatile_block
+        stab = Behav.behavior_df['Stable']
+        vol = Behav.behavior_df['Volatile']
+        rp1 = Behav.behavior.reward_probabilityH
+        rp2 = Behav.behavior.reward_probabilityL
+        
+        fig,ax=plt.subplots()
+        ax.plot(stab,label='stab')
+        ax.plot(vol,label='vol')
+        ax.plot(rp1,label='RewProb1')
+        ax.plot(rp2,label='RewProb2')
+        ax.legend()
+        ax.set_title(session)
+        
+        assert np.all(np.isclose(rp1+rp2,1)), 'All Rew Probs no sum to 1!'
+        print('Rew Probs sum to 1 correctly')
+        
+        def get_block_lengths(rp):
+            change_idx = np.flatnonzero(np.diff(rp)) + 1
+            block_lengths = np.diff(np.r_[0, change_idx, len(rp)])
+            return block_lengths
+        
+        rp1_vol = rp1[vol==1]
+        rp1_stab = rp1[stab==1]
+        
+        # assert np.all(np.isclose(get_block_lengths(rp1_vol),20)), f'All Volatile blocks != 20 trials!\n{get_block_lengths(rp1_vol)}'
+        # assert np.all(np.isclose(get_block_lengths(rp1_stab),100)), f'All Stable blocks != 100 trials!\n{get_block_lengths(rp1_stab)}'
+        # print('blocks all correct length')
+
+        
+        def get_num_blocks(rp):
+            n_changes = np.count_nonzero(np.diff(rp)) + 1
+            return n_changes
+        
+        # assert get_num_blocks(rp1_vol)==24 or get_num_blocks(rp1_stab)==6, 'Wrong number of blocks!'
+        # print('Correct num of blocks')
+        print('-')   
+        print(f'len vol blocks: {np.unique(get_block_lengths(rp1_vol))}')
+        print(f'num vol blocks: {np.unique(get_num_blocks(rp1_vol))}')
+        print('-')
+        print(f'len stab blocks: {np.unique(get_block_lengths(rp1_stab))}')
+        print(f'num stab blocks: {np.unique(get_num_blocks(rp1_stab))}')
+        return

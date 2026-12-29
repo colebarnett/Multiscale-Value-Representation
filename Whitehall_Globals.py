@@ -46,6 +46,8 @@ T_STEP = 0.025 #how much to step the timebin along [s]
 T_VECTOR = np.round(np.arange(-T_BEFORE, T_AFTER-T_STEP, T_STEP),decimals=2)
 N_TIMEBINS = len(T_VECTOR)
 
+N_PERMUT = 10000 #number of permutations used in FL Null method
+
 SUBSESSIONS = ['all trials','stable block','volatile block']
 
 SESSIONS = [
@@ -82,101 +84,130 @@ SESSIONS = [
             # "braz20261001_03_te2628",
             # # "braz20261002_05_te2633", #too few trials (747), excluded
             # "braz20261007_03_te2636",
-            # "braz20261008_03_te2639", #too few trials (845), excluded
-            # "braz20261009_03_te2642", #too few trials (1041), excluded
+            # # "braz20261008_03_te2639", #too few trials (845), excluded
+            # # "braz20261009_03_te2642", #too few trials (1041), excluded
             ]
 
-QCHOSEN_REGRESSORS = [
-                    # 'Q1',
-                    # 'Q2',
-                    # 'Qleft',
-                    # 'Qright',
-                    # 'Qhigh',
-                    # 'Qlow',
-                    'Qchosen',
-                    # 'Qdiff_',
-                    # 'absQdiff',
-                    'ChoiceTarg',
-                    'ChoiceExploit ⊥ Qch',
-                    'ChoiceSide',
-                    'Time',
-                    #'State', #this is correlated with time but since they are nuisance idc
-                    # 'Time x Time',
-                    # 'Log_Time',
-                    # 'State ⊥ Time',
-                    # 'RPE',
-                    # 'absRPE',
-                    # 'Prev_Reward',
-                    'Prev_Rew ⊥ Qch', #residualized to Qchosen since they are moderately correlated
-                    # 'Qch ⊥ Prev_Rew',     
-                    ]
 
-Q1_REGRESSORS = [
-                    'Q1',
-                    # 'Q2',
-                    # 'Qleft',
-                    # 'Qright',
-                    # 'Qhigh',
-                    # 'Qlow',
-                    # 'Qchosen',
-                    # 'Qdiff_',
-                    # 'absQdiff',
-                    'ChoiceTarg',
-                    'ChoiceExploit ⊥ Q1',
-                    'ChoiceSide',
-                    'Time',
-                    #'State', #this is correlated with time but since they are nuisance idc
-                    # 'Time x Time',
-                    # 'Log_Time',
-                    # 'State ⊥ Time',
-                    # 'RPE',
-                    # 'absRPE',
-                    # 'Prev_Reward',
-                    'Prev_Rew ⊥ Q1', #residualized for consistency
-                    # 'Qch ⊥ Prev_Rew',     
-                    ]
-
-Q2_REGRESSORS = [
-                    # 'Q1',
-                    'Q2',
-                    # 'Qleft',
-                    # 'Qright',
-                    # 'Qhigh',
-                    # 'Qlow',
-                    # 'Qchosen',
-                    # 'Qdiff_',
-                    # 'absQdiff',
-                    'ChoiceTarg',
-                    'ChoiceExploit ⊥ Q2',
-                    'ChoiceSide',
-                    'Time',
-                    #'State', #this is correlated with time but since they are nuisance idc
-                    # 'Time x Time',
-                    # 'Log_Time',
-                    # 'State ⊥ Time',
-                    # 'RPE',
-                    # 'absRPE',
-                    # 'Prev_Reward',
-                    'Prev_Rew ⊥ Q2', #residualized for consistency
-                    # 'Qch ⊥ Prev_Rew',     
+NUISANCE_REGRESSORS = [
+                        # 'Q1',
+                        # 'Q2',
+                        # 'Qleft',
+                        # 'Qright',
+                        # 'Qhigh',
+                        # 'Qlow',
+                        # 'Qchosen',
+                        # 'Qdiff_',
+                        # 'absQdiff',
+                        # 'ChoiceTarg',
+                        # 'ChoiceExploit',
+                        'ChoiceSide',
+                        'Time',
+                        #'State', #this is correlated with time but since they are nuisance idc
+                        # 'Time x Time',
+                        # 'Log_Time',
+                        # 'State ⊥ Time',
+                        # 'RPE',
+                        # 'absRPE',
+                        # 'Prev_Reward',
+                        # 'Prev_Rew ⊥ Qch', #residualized to Qchosen since they are moderately correlated
+                        # 'Qch ⊥ Prev_Rew', 
                     ]
 
 
-REGRESSOR_SUPERSET_DICT = {'Qchosen': QCHOSEN_REGRESSORS,
-                           'Q1': Q1_REGRESSORS,
-                           'Q2': Q2_REGRESSORS,}
-ALL_REGRESSORS = list(set().union(*REGRESSOR_SUPERSET_DICT.values())) #all unique regs
+
+# QCHOSEN_REGRESSORS = [
+#                     # 'Q1',
+#                     # 'Q2',
+#                     # 'Qleft',
+#                     # 'Qright',
+#                     # 'Qhigh',
+#                     # 'Qlow',
+#                     'Qchosen',
+#                     # 'Qdiff_',
+#                     # 'absQdiff',
+#                     'ChoiceTarg',
+#                     'ChoiceExploit ⊥ Qch',
+#                     'ChoiceSide',
+#                     'Time',
+#                     #'State', #this is correlated with time but since they are nuisance idc
+#                     # 'Time x Time',
+#                     # 'Log_Time',
+#                     # 'State ⊥ Time',
+#                     # 'RPE',
+#                     # 'absRPE',
+#                     # 'Prev_Reward',
+#                     'Prev_Rew ⊥ Qch', #residualized to Qchosen since they are moderately correlated
+#                     # 'Qch ⊥ Prev_Rew',     
+#                     ]
+
+# Q1_REGRESSORS = [
+#                     'Q1',
+#                     # 'Q2',
+#                     # 'Qleft',
+#                     # 'Qright',
+#                     # 'Qhigh',
+#                     # 'Qlow',
+#                     # 'Qchosen',
+#                     # 'Qdiff_',
+#                     # 'absQdiff',
+#                     'ChoiceTarg',
+#                     'ChoiceExploit ⊥ Q1',
+#                     'ChoiceSide',
+#                     'Time',
+#                     #'State', #this is correlated with time but since they are nuisance idc
+#                     # 'Time x Time',
+#                     # 'Log_Time',
+#                     # 'State ⊥ Time',
+#                     # 'RPE',
+#                     # 'absRPE',
+#                     # 'Prev_Reward',
+#                     'Prev_Rew ⊥ Q1', #residualized for consistency
+#                     # 'Qch ⊥ Prev_Rew',     
+#                     ]
+
+# Q2_REGRESSORS = [
+#                     # 'Q1',
+#                     'Q2',
+#                     # 'Qleft',
+#                     # 'Qright',
+#                     # 'Qhigh',
+#                     # 'Qlow',
+#                     # 'Qchosen',
+#                     # 'Qdiff_',
+#                     # 'absQdiff',
+#                     'ChoiceTarg',
+#                     'ChoiceExploit ⊥ Q2',
+#                     'ChoiceSide',
+#                     'Time',
+#                     #'State', #this is correlated with time but since they are nuisance idc
+#                     # 'Time x Time',
+#                     # 'Log_Time',
+#                     # 'State ⊥ Time',
+#                     # 'RPE',
+#                     # 'absRPE',
+#                     # 'Prev_Reward',
+#                     'Prev_Rew ⊥ Q2', #residualized for consistency
+#                     # 'Qch ⊥ Prev_Rew',     
+#                     ]
+
+VALUE_REGRESSORS = ['Qchosen','Q1','Q2']
+
+# REGRESSOR_SUPERSET_DICT = {'Qchosen': QCHOSEN_REGRESSORS,
+#                            'Q1': Q1_REGRESSORS,
+#                            'Q2': Q2_REGRESSORS,}
+# ALL_REGRESSORS = list(set().union(*REGRESSOR_SUPERSET_DICT.values())) #all unique regs
 
 
 
-REGRESSOR_COLORS = [
-                    'lime',
-                    'cyan',
-                    'orange',
-                    'aquamarine',
-                    'red',
-                    'gray',
-                    ]
+# REGRESSOR_COLORS = [
+#                     'lime',
+#                     'cyan',
+#                     'orange',
+#                     'aquamarine',
+#                     'red',
+#                     'gray',
+#                     ]
 
 FREQ_BANDS = {'Theta':(3.5,8.5), # Define freq bands (Hz)
               'Alpha':(8.5,12.5),

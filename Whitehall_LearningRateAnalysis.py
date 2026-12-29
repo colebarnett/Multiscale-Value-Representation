@@ -34,7 +34,8 @@ from matplotlib.colors import Normalize
 # from numpy.polynomial.polynomial import polyfit
 
 import Whitehall_utils as utils
-from Whitehall_FL_Null import CalcProbNull
+import Whitehall_FL_Null as FLN
+
 from file_info import get_block_info, get_area_info
 # import DecisionMakingBehavior_Whitehall as BehaviorAnalysis
 from Whitehall_Globals import (SUBSESSIONS,SESSIONS,
@@ -132,6 +133,10 @@ class Process_LearningRates:
                 continue
             else:
                 print(stable_or_volatile)
+                
+            # build permutation matrix and nuisance residual forming matrix now since they are same for all units and lrs.
+            P = FLN.get_permutation_matrix(N_PERMUT,len(trials))
+            Rz = FLN.get_nuis_resid_forming_matrix(behavior_df_orig[NUISANCE_REGRESSORS].iloc[trials],len(trials))
         
             # Get FR for each neuron
             for i,unit in enumerate(units):
@@ -148,6 +153,7 @@ class Process_LearningRates:
                     
                 #get trials for subsession
                 psth_subsess = psths[trials,:] #psths for all subsession trials
+                
                 
                 ## Dual LR Case
                 if 'Dual' in value_model: 
@@ -174,7 +180,9 @@ class Process_LearningRates:
                             # get set of regressors 
                             for value_reg in VALUE_REGRESSORS:
                                 
-                                timebin_pvals = [CalcProbNull(psth_subsess[:,k],behav_subsess[value_reg],behav_subsess[NUISANCE_REGRESSORS],n_permutations=N_PERMUT,stat='t').run() for k in range(N_TIMEBINS)]
+                                M, MtM_inv, M_pinv = FLN.get_full_design_matrix(behav_subsess[value_reg],behav_subsess[NUISANCE_REGRESSORS],len(trials))
+                                
+                                timebin_pvals = [FLN.CalcProbNull(psth_subsess[:,k],P,Rz,M,MtM_inv,M_pinv,stat='t').run() for k in range(N_TIMEBINS)]
                             
                                 is_better,min_pval = utils.consider(timebin_pvals, best_pval, n_consec)
                                 
@@ -216,7 +224,7 @@ class Process_LearningRates:
                         # get set of regressors 
                         for value_reg in VALUE_REGRESSORS:
                             
-                            timebin_pvals = [CalcProbNull(psth_subsess[:,k],behav_subsess[value_reg],behav_subsess[NUISANCE_REGRESSORS],n_permutations=N_PERMUT,stat='t').run() for k in range(N_TIMEBINS)]
+                            timebin_pvals = [FLN.CalcProbNull(psth_subsess[:,k],behav_subsess[value_reg],behav_subsess[NUISANCE_REGRESSORS],n_permutations=N_PERMUT,stat='t').run() for k in range(N_TIMEBINS)]
                         
                             is_better,min_pval = utils.consider(timebin_pvals, best_pval, n_consec)
                             
@@ -869,12 +877,6 @@ class LearningRate_Analysis:
             psths = sp.stats.zscore(psths,axis=1)
         if normalize_across_trials:
             psths = sp.stats.zscore(psths,axis=0)
-        
-        # Get the set of regressors that goes with the specified regressor
-        try:
-            regs = REGRESSOR_SUPERSET_DICT[regressor]
-        except KeyError:
-            regs = ALL_REGRESSORS
     
         # If learning rates are specified, do regressions based on values computed with those learning rates
         if learning_rates:

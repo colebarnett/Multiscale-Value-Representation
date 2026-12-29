@@ -19,9 +19,7 @@ OVERWRITE_SPIKES,OVERWRITE_LFP,LOAD_BEHAV,LOAD_SPIKES,LOAD_LFP,VERBOSE)
 from Whitehall_Data import SessionData
 from Whitehall_Processing import load_data
 
-SPIKES_LIST, BEHAV_LIST, LFP_LIST = load_data(OVERWRITE_SPIKES, OVERWRITE_LFP, LOAD_BEHAV, LOAD_SPIKES, LOAD_LFP, VERBOSE)
 
-DATA = SessionData(SESSIONS, SPIKES_LIST, BEHAV_LIST, LFP_LIST)
 
 
 
@@ -54,23 +52,24 @@ class CalcProbNull:
     """
     
     
-    def __init__(self,FR,value_regressor,nuisance_regressor_matrix,
-                 n_permutations=1000,stat='t',rng_seed=333,verbose=False):
+    def __init__(self, FR, P, Rz, M, MtM_inv, M_pinv, stat='t', verbose=False):
         
         ## Definitions
-        self.Y = FR.reshape(1,-1) # 1 x n_trials
-        self.X = value_regressor.to_numpy().reshape(-1,1) # n_trials x 1
-        self.Z = nuisance_regressor_matrix.to_numpy() # n_trials x n_regs-1
-        self.M = np.concatenate((self.X,self.Z),axis=1) # n_trials x n_regs
-        self.n_obs = np.shape(self.Y)[1] #n_trials
-        self.n_regs = np.shape(self.M)[1] #n_regs
+        self.Y = FR #n_trials
+        self.P = P #n_perms x n_trials
+        self.Rz = Rz #n_trials
+        self.M = M #n_trials x n_regs
+        self.MtM_inv = MtM_inv #n_regs x n_regs
+        self.M_pinv = M_pinv #n_regs x n_trials
+        self.n_obs = np.shape(self.Y)[0] #n_trials
+        self.n_regs = np.shape(self.M)[1] #n_regressors (incl const)
+        self.n_permuts = np.shape(self.P)[0] #n_permutations
         
-        self.J = n_permutations
+        assert self.M.shape[0] == self.M_pinv.shape[1] == self.Rz.shape[0] == self.P.shape[1] == self.n_obs
+        assert self.MtM_inv.shape[0] == self.MtM_inv.shape[1] == self.n_regs
+
         self.stat = stat
-        self.rng = np.random.default_rng(rng_seed)
         self.verbose = verbose
-        
-        #add shape asserts
         
         if self.verbose: print('Model initialized!')
         
@@ -80,8 +79,6 @@ class CalcProbNull:
         
         self.fit_full_model()
         
-        self.fit_nuisance_model()
-        
         self.get_null_dist()
         
         if self.verbose:
@@ -89,65 +86,31 @@ class CalcProbNull:
             
         self.get_results()        
         
-        return self.pval
+        return self.pval#, self.stat_out
     
-    def _reg(self, X, y):
-        """ Solve the equaiton y = XB using least squares method, and return the
-        estimated coefficients (B), t-statistics of the estimated coefs (t), and residuals (e)
-        
-        X: n_trials x n_regs design (column of ones for intercept will be added herein)
-        y: 1 x n_trials"""
-        
-        y = np.ravel(y)
-        X_ = np.column_stack([np.ones(self.n_obs), X])
-        assert self.n_obs== X_.shape[0]
-        dof = self.n_obs - X_.shape[1]
-        
-        B, *_ = np.linalg.lstsq(X_, y, rcond=None)   # OLS estimate of coefs
-        e = y - X_ @ B #resids
-        
-        sse = e @ e                          # residual sum of squares
-        sst = np.sum((y - y.mean())**2)      # total sum of squares (intercept model)
-        r2 = 1 - sse / sst
-        r2_adj = 1 - (sse / dof) / (sst / (self.n_obs - 1))
-    
-        sigma2 = sse / dof  # unbiased estimate of the residual variance
-        se = np.sqrt(sigma2 * np.diag(np.linalg.inv(X_.T @ X_)))    # standard error for each coef
-        t = B / se         # t-stat for each coef
-        
-        return B, t, e, r2, r2_adj
+
     
     def fit_full_model(self):
         
-        #regress full model on real (non-permuted) data
-        # res = utils.linear_encoding_regression(self.Y.T,self.M,normalize_fr_across_trials=False)
-        B, t, e, r2, r2_adj = self._reg(self.M, self.Y)
+        B_allreg = self.M_pinv @ self.Y
+        Y_hat = B_allreg @ self.M.T
+        self.e0 = self.Y - Y_hat
+        dof = self.n_obs - self.n_regs
+        
+        #get t-stats for all coefs
+        sigma2 = np.sum(self.e0**2) / dof  #Residual variance for each permutation
+        se_value = np.sqrt(sigma2 * self.MtM_inv[1, 1])
         
         #save out stats of interest
-        self.T0 = t[1] # t-stat.  const is 0th reg, value is first due to def in M
-        self.B0 = B[1] # reg coef
-        self.R2_0 = r2
-        self.AdjR2_0 = r2_adj
-        self.e0 = e #resid
+        self.B0 = B_allreg[0] #value is 0th due to def in M
+        self.T0 = self.B0 / se_value
         
         if self.verbose: print('Full model fit!')
         
         return
 
     
-    def fit_nuisance_model(self):
-        
-        #regress real (non-permuted) data using only nusicance regs
-        # res = utils.linear_encoding_regression(self.Y.T,self.Z,normalize_fr_across_trials=False)
-        B, t, e, r2, r2_adj = self._reg(self.Z, self.Y)
-        
-        #save out nuisance coefs and resids
-        self.gamma_hat = B[1:] #skip const
-        self.ez = e
-        
-        if self.verbose: print('Nuisance model fit!')
-        
-        return
+
     
     def get_null_dist(self):
         
@@ -155,33 +118,30 @@ class CalcProbNull:
             start = time.time()
             
         #preallocate
-        self.Tstar = np.zeros((self.J)) #t-stat
-        self.Bstar = np.zeros((self.J)) #reg coef
-        self.R2star = np.zeros((self.J)) #r-squared
-        self.AdjR2star = np.zeros((self.J)) #adjusted r-squared
-        self.estar = np.zeros((self.J,self.n_obs)) #permuted resids
+        self.Tstar = np.zeros((self.n_permuts)) #t-stat
+        self.Bstar = np.zeros((self.n_permuts)) #reg coef
+        self.R2star = np.zeros((self.n_permuts)) #r-squared
+        self.AdjR2star = np.zeros((self.n_permuts)) #adjusted r-squared
+        self.estar = np.zeros((self.n_permuts,self.n_obs)) #permuted resids
         
-        #precompute things that are the same across all permutations (design matrix, etc)
-        X_ = np.column_stack([np.ones(self.n_obs), self.M])
-        XtX_inv = np.linalg.inv(X_.T @ X_)
-        X_pinv = XtX_inv @ X_.T                             # For any y: B = X_pinv @ y
-        dof = self.n_obs - X_.shape[1]                      
-        nuisance_fit = self.Z @ self.gamma_hat
+
+        dof = self.n_obs - self.n_regs        
+       
+        #create permutations by permuting rows of residual forming matrix
+        ez = self.Rz @ self.Y          # nuisance-model residuals
+        Ystar = ez[self.P]             # n_permuts x n_trials
         
-        #build all J permuted datasets 
-        permutations = np.array([self.rng.permutation(self.n_obs) for _ in range(self.J)])  #Row j of perm_idx is the trial ordering for permutation j
-        Ystar = self.ez[permutations] + nuisance_fit              # J x n_trials
         
         #regress full model on permuted data to get null results
-        # One permutation:  B = X_pinv @ y -> (n_regs+1,)
-        # All permutations: stack each y as a row of Ystar -> Bstar_all = Ystar @ X_pinv.T
-        Bstar_allreg = Ystar @ X_pinv.T
-        Ystar_hat = Bstar_allreg @ X_.T
+        # One permutation:  B = M_pinv @ y -> (n_regs+1,)
+        # All permutations: stack each y as a row of Ystar -> Bstar_all = Ystar @ M_pinv.T
+        Bstar_allreg = Ystar @ self.M_pinv.T
+        Ystar_hat = Bstar_allreg @ self.M.T
         self.estar = Ystar - Ystar_hat
         
         #get t-stats for all coefs
         sigma2 = np.sum(self.estar**2, axis=1) / dof  #Residual variance for each permutation
-        se_value = np.sqrt(sigma2 * XtX_inv[1, 1])
+        se_value = np.sqrt(sigma2 * self.MtM_inv[1, 1])
         
         #save out stats of interest
         self.Bstar = Bstar_allreg[:, 1] #const is 0th reg, value is first due to def in M
@@ -232,21 +192,12 @@ class CalcProbNull:
             full = self.B0
             name = 'Coef'
             
-        elif self.stat == 'Rsqr':
-            perm = self.R2star
-            full = self.R2_0
-            name = 'R-Squared'
-            
-        elif self.stat == 'AdjRsqr':
-            perm = self.AdjR2star
-            full = self.AdjR2_0
-            name = 'Adj R-Squared'
-            
         else:
             raise ValueError('Invalid stat requested!')
         
         #p-value = how many permutations had higher stat, divided by number of permutations
         self.pval = np.sum(np.abs(perm) >= np.abs(full)) / np.size(perm)
+        self.stat_out = full #full model result, defined above
         
         if self.verbose:
             fig,ax = plt.subplots()
@@ -260,12 +211,49 @@ class CalcProbNull:
                 
         return
     
-    
-    
-    
-# #test out
 
-        
+## These need only be run once per session
+# since nuisance variables are the same across neurons and timebins in a session
+
+def get_nuis_resid_forming_matrix(nuisance_regressor_matrix,n_obs):
+    assert nuisance_regressor_matrix.shape[0] == n_obs
+    Z = np.column_stack((nuisance_regressor_matrix,np.ones(n_obs))) #add const as last col
+    ZtZ_inv = np.linalg.inv(Z.T @ Z)
+    Z_pinv = ZtZ_inv @ Z.T
+    Hz = Z @ Z_pinv
+    Rz = np.identity(Hz.shape[0]) - Hz
+    return Rz #ez_hat = Rz @ Y , Rz = n_trials x n_trials
+
+def get_permutation_matrix(n_permutations,n_obs,rng_seed=333):
+    rng = np.random.default_rng(rng_seed)
+    P = np.array([rng.permutation(n_obs) for _ in range(n_permutations)])  #permutations
+    return P #Row j of P is the trial ordering for permutation j , n_perms x n_trials
+
+
+## This need only be run once per learning rate (or learning rate combination)
+# since value variable is the same across timebins for a given learning rate
+
+def get_full_design_matrix(value_regressor,nuisance_regressor_matrix,n_obs):
+    assert n_obs == value_regressor.shape[0] == nuisance_regressor_matrix.shape[0]
+    
+    #M is the full design matrix, const incl. value is 0th column
+    M = np.column_stack((value_regressor,nuisance_regressor_matrix,np.ones(n_obs))) # n_trials x n_regs
+    
+    #M_pinv is the pseudoinverse
+    # B = M_pinv @ y
+    #This will allow us to do all permutated regressions at once
+    MtM_inv = np.linalg.inv(M.T @ M) # n_regs x n_regs
+    M_pinv = MtM_inv @ M.T # n_regs x n_trials
+    
+    return M, MtM_inv, M_pinv
+
+    
+
+#%% load data
+# SPIKES_LIST, BEHAV_LIST, LFP_LIST = load_data(OVERWRITE_SPIKES, OVERWRITE_LFP, LOAD_BEHAV, LOAD_SPIKES, LOAD_LFP, VERBOSE)
+# DATA = SessionData(SESSIONS, SPIKES_LIST, BEHAV_LIST, LFP_LIST)
+
+#%% test
 # sess = 0
 # unit = 0
 # vreg = 'Q1'
@@ -279,11 +267,17 @@ class CalcProbNull:
 # nuisance = B.behavior_df[nregs]   
 # val = B.behavior_df[vreg] 
 
+
+
 # start = time.time()
+# P = get_permutation_matrix(10000,len(fr))
+# Rz = get_nuis_resid_forming_matrix(nuisance,len(fr))
+# M, MtM_inv, M_pinv = get_full_design_matrix(val,nuisance,len(fr))
+
 
 # for jjj in range(100):
-#     C = CalcProbNull(fr,val,nuisance,10000,verbose=False,stat='t')
-#     C.run()       
+#     C = CalcProbNull(fr, P, Rz, M, MtM_inv, M_pinv,verbose=False,stat='t')
+#     p,t = C.run()       
 
 # print(time.time() - start)
 # print('secs')

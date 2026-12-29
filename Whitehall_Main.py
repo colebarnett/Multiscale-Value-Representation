@@ -148,7 +148,7 @@ DATA = SessionData(SESSIONS, SPIKES_LIST, BEHAV_LIST, LFP_LIST)
 
 #%%% Get best learning rate for each neuron
 
-file_name = 'LearningRates_dualbaslineside_evenntrials_acrosstrnorm_alpha005_nconsec3'
+file_name = 'LearningRates_FLN_dualbaslineside_evenntrials_alpha05_nconsec3'
 _ = Process_LearningRates(DATA, value_model='DualBaselineSide',
                             do_even_num_trials=True,
                             normalize_within_trials=False,

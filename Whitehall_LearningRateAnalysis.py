@@ -164,15 +164,17 @@ class Process_LearningRates:
                     for pos_alpha in learning_rate_grid:
                         for neg_alpha in learning_rate_grid:
                             
+                            print(f'(pos_alpha,neg_alpha) = ({pos_alpha},{neg_alpha})')
+                            print(f'best pval so far: {best_pval}')
+                            
                             pos_alpha, neg_alpha = np.round([pos_alpha,neg_alpha],decimals=2).astype(float) # to help with floating point errors
                             behavior_df = lr_grid_behav_dict[value_model]['data'][(pos_alpha, neg_alpha)]
+                            behav_subsess = behavior_df.iloc[trials]
                             
                             # get set of regressors 
                             for value_reg in VALUE_REGRESSORS:
                                 
-                                behav_subsess = behavior_df.iloc[trials]
-                                
-                                timebin_pvals = [CalcProbNull(psth_subsess[:,k],behav_subsess[value_reg],behav_subsess[NUISANCE_REGRESSORS],n_premutations=N_PERMUT,stat='t').run() for k in range(N_TIMEBINS)]
+                                timebin_pvals = [CalcProbNull(psth_subsess[:,k],behav_subsess[value_reg],behav_subsess[NUISANCE_REGRESSORS],n_permutations=N_PERMUT,stat='t').run() for k in range(N_TIMEBINS)]
                             
                                 is_better,min_pval = utils.consider(timebin_pvals, best_pval, n_consec)
                                 
@@ -194,16 +196,43 @@ class Process_LearningRates:
                     
                     
                 ## Single LR Case    
-                # if 'Dual' not in value_model:
+                if 'Dual' not in value_model:
                     
-                #     ## Do regression for all learning rate combos
-                #     ## Keep regressor set and learning rate(s) that fit best (starting from the behavioral-LR seed)
+                    ## Do regression for all learning rate combos
+                    ## Keep regressor set and learning rate(s) that have best p value 
+                    
+                    # Initialize trackers
+                    best_pval = encoding_alpha_thresh #must be better than preset thresh to get off the ground
+                    best_learning_rate = 'None'
+                    neuron_type = 'None'
                 
-                #     ##Grid search
-                #     for alpha in learning_rate_grid:
+                    ##Grid search
+                    for alpha in learning_rate_grid:
                             
-                #         alpha = np.round(alpha,decimals=2).astype(float) # to help with floating point errors
-                #         behavior_df = lr_grid_behav_dict[value_model]['data'][(alpha)]
+                        alpha = np.round(alpha,decimals=2).astype(float) # to help with floating point errors
+                        behavior_df = lr_grid_behav_dict[value_model]['data'][(alpha)]
+                        behav_subsess = behavior_df.iloc[trials]
+                        
+                        # get set of regressors 
+                        for value_reg in VALUE_REGRESSORS:
+                            
+                            timebin_pvals = [CalcProbNull(psth_subsess[:,k],behav_subsess[value_reg],behav_subsess[NUISANCE_REGRESSORS],n_permutations=N_PERMUT,stat='t').run() for k in range(N_TIMEBINS)]
+                        
+                            is_better,min_pval = utils.consider(timebin_pvals, best_pval, n_consec)
+                            
+                            if is_better:
+                                best_pval = min_pval
+                                best_learning_rate = alpha
+                                neuron_type = value_reg
+                            
+                    
+                    #save out info for unit
+                    lr_row_dict = {'Unit': unit,
+                                   'Subsession': stable_or_volatile,
+                                   'Neuron Type': neuron_type,
+                                   'Learning Rate': best_learning_rate,
+                                   'p-value': best_pval}
+                    df_rows_learning_rates.append(lr_row_dict)
                         
                        
                 
